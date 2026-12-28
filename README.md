@@ -8,6 +8,12 @@ A sueca de dupla numa mesa de boteco, para Android. Joga-se sozinho com três fr
 
 ![Boteco Sueca](docs/showcase/card.png)
 
+## iPhone e iPad
+
+O mesmo jogo, na mesma mesa online, em `ios/` (iOS 16 ou mais novo). Não está na App Store: o arquivo `.ipa` se instala com SideStore, AltStore ou Sideloadly, que o assinam com o seu Apple ID. Com um Apple ID gratuito a assinatura vale 7 dias e o SideStore e o AltStore a renovam.
+
+O GitHub Actions (`.github/workflows/ios.yml`) compila num Mac, confere o `.ipa` e joga uma mão inteira no simulador de iPhone; o arquivo sai no artefato `boteco-sueca-ipa`. Ainda não foi testado num iPhone de verdade. A música é Ogg Vorbis: iPhones com iOS antigo, sem suporte a esse formato, ficam só com os efeitos. Em segundo plano o iOS mantém uma mesa online por cerca de 30 segundos.
+
 ## Regras
 
 - Quatro jogadores em duas duplas, parceiros frente a frente. Baralho de 40 cartas (sem 8, 9 e 10), dez para cada um. O jogo roda no sentido horário, como no Brasil.
@@ -33,6 +39,7 @@ Quem cria a mesa recebe um código de seis letras e números e manda o convite. 
 | `src/room.js`, `src/net.js` | Salas online: o anfitrião comanda; o PeerJS só apresenta os aparelhos. Ninguém recebe a mão dos outros. |
 | `src/i18n.js` | Todos os textos, PT e EN. |
 | `android/` | O aplicativo: uma WebView com os arquivos deste repositório. |
+| `ios/` | O aplicativo para iPhone e iPad: uma WKWebView com os mesmos arquivos. |
 | `docs/showcase/` | Vídeos de divulgação, cartão e texto do post. |
 
 ```sh
