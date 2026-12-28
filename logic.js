@@ -40,7 +40,7 @@ export const config = {
   // Table level. friendly: card sense with slips. boteco: plays the hand out in its head a few times against random
   // deals of the cards it cannot see. pro: many more deals, and it never forgets who is out of a suit.
   // (The hidden hands themselves are never read.)
-  levels: { friendly: { slip: 0.25, search: 0 }, boteco: { slip: 0.03, search: 10 }, pro: { slip: 0, search: 40 } },
+  levels: { friendly: { slip: 0.25, search: 0 }, boteco: { slip: 0.03, search: 10, most: 10 }, pro: { slip: 0, search: 40, most: 120 } },
   adviceSearch: 60,           // the waiter's advice plays out this many random deals per candidate card
 };
 
@@ -154,11 +154,31 @@ function richest(cards, trump) {
   }
   return best;
 }
+// Among trumps that would all do the job, the one to part with: the richest that is not the boss (the boss trump wins
+// a trick of its own later, whatever happens), else the smallest.
+// The card to throw on a trick that is lost: the smallest, but rather a lone card (a suit to trump later) than the
+// small card that still guards a seven or a king.
+function discard(cards, hand, seen) {
+  let best = cards[0], bv = Infinity;
+  for (const c of cards) {
+    const s = suitOf(c);
+    let n = 0, guards = false;
+    for (const x of hand) if (suitOf(x) === s) { n++; if (x !== c && POINTS[x % 10] >= 4 && !isBoss(x, hand, seen)) guards = true; }
+    const v = POINTS[c % 10] * 10 + (c % 10) + (guards && n <= 3 ? 8 : 0) - (n === 1 ? 6 : 0);
+    if (v < bv) { bv = v; best = c; }
+  }
+  return best;
+}
+function spare(cards, hand, seen) {
+  const loose = cards.filter((c) => !isBoss(c, hand, seen));
+  return loose.length ? richest(loose, -1) : lowest(cards, -1);
+}
 const FLAT = { ruff: 0, draw: 0, noise: 0.4 };
 
 // One seat's card by card sense alone. trick: [{ seat, card }], hand: this seat's cards.
-function senseCard(hand, trick, seat, trump, seen, voids, bend) {
-  const legal = legalCards(hand, trick);
+// `only` narrows the choice to some of the legal cards (see soundCards).
+function senseCard(hand, trick, seat, trump, seen, voids, bend, only) {
+  const legal = only || legalCards(hand, trick);
   if (legal.length === 1) return legal[0];
   const left = (seat + 1) & 3, mate = (seat + 2) & 3, right = (seat + 3) & 3;
   const trumpsOut = countOut(trump, hand, seen);
@@ -174,14 +194,14 @@ function senseCard(hand, trick, seat, trump, seen, voids, bend) {
       if (s === trump) {
         const theirs = !(voids[left][trump] && voids[right][trump]) && trumpsOut > 0;
         if (!theirs) v = boss ? 0.5 + p * 0.02 : 0;
-        else if (boss) v = 1.1 + (mine[s] >= 4 ? 0.6 : 0) + bend.draw * 0.5;
+        else if (boss) v = -0.5 + (mine[s] >= 4 ? 0.6 : 0) + bend.draw * 0.5;
         else if (p >= 10) v = -1.8;
         else v = -0.3 + (mine[s] >= 5 ? 0.7 : 0) + bend.draw * 0.4 - p * 0.1;
       } else {
         const ruffed = mayRuff(left, s) || mayRuff(right, s), out = countOut(s, hand, seen);
         if (boss && !ruffed) v = 2 + p * 0.08 - (out < 3 && trumpsOut > 0 ? 0.7 : 0);
         else if (p > 0) v = -p * 0.16 - (ruffed ? 0.5 : 0);
-        else v = 0.3 + (mine[s] <= 2 && mine[trump] > 0 ? 0.2 : 0) + (mayRuff(mate, s) ? 0.8 : 0) - (ruffed ? 0.6 : 0) - (c % 10) * 0.01;
+        else v = 0.3 + (mine[s] <= 2 && mine[trump] > 0 ? 1.5 : 0) + (mayRuff(mate, s) ? 0.8 : 0) - (ruffed ? 0.6 : 0) - (c % 10) * 0.01;
       }
       if (v > bv) { bv = v; best = c; }
     }
@@ -203,13 +223,13 @@ function senseCard(hand, trick, seat, trump, seen, voids, bend) {
   if (following) {
     const winners = suitOf(top) === lead || lead === trump ? legal.filter((c) => beats(c, top, trump)) : [];
     if (ours) {
-      if (safe) return richest(legal, trump === lead ? -1 : trump);
+      if (safe) return lead === trump ? spare(legal, hand, seen) : richest(legal, trump);
       const boss = winners.find((c) => isBoss(c, hand, seen));
       if (boss !== undefined && foeAfter.every((x) => !mayRuff(x, lead))) return boss;
       return lowest(legal, -1);
     }
     if (winners.length) {
-      if (last) return richest(winners, -1);
+      if (last) return lead === trump ? spare(winners, hand, seen) : richest(winners, -1);
       const boss = winners.filter((c) => isBoss(c, hand, seen)).pop();
       if (boss !== undefined && foeAfter.every((x) => !mayRuff(x, lead))) return boss;
       const cheap = winners.filter((c) => POINTS[c % 10] <= 4);
@@ -227,7 +247,7 @@ function senseCard(hand, trick, seat, trump, seen, voids, bend) {
     if (winners.length) {
       const worth = pot + (last ? 3 : 0) + bend.ruff * 3;
       if (worth >= 4 || !others.length) {
-        if (last) return richest(winners, -1);
+        if (last) return spare(winners, hand, seen);
         // A foe still to play who is also out of the suit could trump over a small one.
         const over = foeAfter.some((x) => mayRuff(x, lead));
         const plain = winners.filter((c) => POINTS[c % 10] === 0);
@@ -235,7 +255,7 @@ function senseCard(hand, trick, seat, trump, seen, voids, bend) {
       }
     }
   }
-  return others.length ? lowest(others, trump) : lowest(legal, trump);
+  return others.length > 1 ? discard(others, hand, seen) : others.length ? others[0] : lowest(legal, trump);
 }
 
 // Plays a deal to its end with card sense in every seat; returns the card points of team 0.
@@ -291,6 +311,8 @@ function dealUnseen(state, idx, random) {
     }
     hands[to].push(c); room[to]--;
   }
+  // Card sense reads a hand from low to high within each suit, as it is held.
+  for (let j = 0; j < 4; j++) if (j !== idx) hands[j].sort((a, b) => a - b);
   return hands;
 }
 function dealAnyhow(state, idx, random) {
@@ -300,7 +322,7 @@ function dealAnyhow(state, idx, random) {
   for (let c = 0; c < 40; c++) if (!state.seen[c] && !own.includes(c)) pool.push(c);
   shuffle(pool, random);
   let at = 0;
-  for (let j = 0; j < 4; j++) hands[j] = j === idx ? own.slice() : pool.slice(at, at += state.seats[j].hand.length);
+  for (let j = 0; j < 4; j++) hands[j] = j === idx ? own.slice() : pool.slice(at, at += state.seats[j].hand.length).sort((a, b) => a - b);
   return hands;
 }
 
@@ -308,15 +330,91 @@ function dealAnyhow(state, idx, random) {
 function worth(points) {
   return (points - 60) / 60 + (points > 60 ? 0.5 : points < 60 ? -0.5 : 0) + (points >= 91 ? 0.25 : 0) - (points <= 29 ? 0.25 : 0);
 }
-// Values each legal card by playing the hand out against random deals. Returns [{ card, v }], best first.
-function search(state, idx, deals, random) {
-  const hand = state.seats[idx].hand, legal = legalCards(hand, state.trick), team = teamOf(idx);
-  const sums = legal.map(() => 0);
+
+// ---------- what nobody at the table does ----------
+// The legal cards minus the plainly wrong ones, by rules every regular knows: do not trump a trick that is already
+// your partner's, do not walk a seven into the ace, give your partner the points, take what is on offer when you play
+// last, and keep the best trump while a smaller one does the job. The look-ahead and the slips choose among these.
+// `friend` is a card known to sit in the partner's hand (the turned-up trump), or -1.
+function soundCards(hand, trick, seat, trump, seen, voids, friend) {
+  let out = legalCards(hand, trick);
+  if (out.length < 2) return out;
+  const keep = (ok) => { const f = out.filter(ok); if (f.length) out = f; };
+  const pts = (c) => POINTS[c % 10];
+  const ours = friend >= 0 ? hand.concat(friend) : hand;
+  // A seven (or ace) that a higher card still out could take.
+  const exposed = (c) => pts(c) >= 10 && !isBoss(c, ours, seen);
+  if (!trick.length) { keep((c) => !exposed(c)); return out; }
+
+  const lead = suitOf(trick[0].card), w = winningPlay(trick, trump), top = trick[w].card;
+  const mine = teamOf(trick[w].seat) === teamOf(seat), last = trick.length === 3, foe = (seat + 1) & 3;
+  const following = suitOf(out[0]) === lead;
+  let pot = 0;
+  for (const p of trick) pot += pts(p.card);
+  const foeRuffs = lead !== trump && voids[foe][lead] && !voids[foe][trump] && countOut(trump, hand, seen) > 0;
+  const sure = last || (isBoss(top, hand, seen) && (suitOf(top) === trump || !foeRuffs));
+  if (mine && sure) {
+    // The trick is the partner's for good.
+    if (!following) keep((c) => suitOf(c) !== trump);
+    if (last && following) {
+      // The richest card that would not win a trick of its own anyway.
+      const loose = out.filter((c) => !isBoss(c, hand, seen));
+      let m = 0;
+      for (const c of loose) m = Math.max(m, pts(c));
+      if (lead === trump) { if (loose.length) keep((c) => !isBoss(c, hand, seen) && pts(c) >= m); }
+      else if (m > 0) keep((c) => pts(c) >= m);
+    } else if (last && out.some(exposed)) keep((c) => pts(c) >= 10);
+    return out;
+  }
+  const winners = following
+    ? (suitOf(top) === lead || lead === trump ? out.filter((c) => beats(c, top, trump)) : [])
+    : (lead === trump ? [] : out.filter((c) => suitOf(c) === trump && (suitOf(top) !== trump || c > top)));
+  // Lost for good (or, second to play, lost unless the partner can trump it): no sevens, no aces.
+  const mate = (seat + 2) & 3, mateRuffs = lead !== trump && voids[mate][lead] && !voids[mate][trump];
+  if (!mine && !winners.length && (trick.length >= 2 || (following && !mateRuffs))) { keep((c) => pts(c) < 10); return out; }
+  if (last) {
+    // Playing last, a winner wins for certain.
+    if (pot >= (following ? 4 : 10)) keep((c) => winners.includes(c));
+    else keep((c) => winners.includes(c) || pts(c) < 10);
+    const tw = winners.filter((c) => suitOf(c) === trump), least = Math.min(...tw);
+    if (tw.length > 1) keep((c) => c === least || !tw.includes(c) || !isBoss(c, hand, seen));
+  } else if (following) keep((c) => !exposed(c));
+  return out;
+}
+const friendCard = (state, idx) => (state.dealer === ((idx + 2) & 3) && !state.seen[state.trumpCard] ? state.trumpCard : -1);
+
+// Small cards that touch (nothing still out between them, nothing on the table between them) are one card to the
+// game. Returns, for each card, the lowest of its run.
+function runsOf(cards, hand, seen, trick) {
+  const sorted = cards.slice().sort((a, b) => a - b), rep = new Map();
+  let low = -1;
+  for (const c of sorted) {
+    let same = low >= 0 && suitOf(low) === suitOf(c) && POINTS[c % 10] === 0;
+    for (let x = low + 1; same && x < c; x++) if (!hand.includes(x) && (!seen[x] || trick.some((p) => p.card === x))) same = false;
+    if (!same) low = c;
+    rep.set(c, low);
+  }
+  return cards.map((c) => rep.get(c));
+}
+
+// The look-ahead: plays the hand out with each candidate against random deals of the unseen cards and returns the
+// card to play. `sense` (one of `cards`) stands unless another card is better by more than `slack` and by more than
+// the luck of the deals explains.
+function lookAhead(state, idx, cards, sense, base, most, random, slack) {
+  const hand = state.seats[idx].hand, team = teamOf(idx);
+  const reps = runsOf(cards, hand, state.seen, state.trick), cands = reps.filter((c, i) => reps.indexOf(c) === i);
+  const own = cands.indexOf(reps[cards.indexOf(sense)]), n = cands.length;
+  if (n === 1) return sense;
+  // The same effort every time: fewer candidates and fewer cards left buy more deals.
+  let left = 0;
+  for (const s of state.seats) left += s.hand.length;
+  const deals = Math.min(Math.max(base, most || 0), Math.max(base, Math.floor((base * 400) / (n * left))));
+  const vals = new Float64Array(n * deals), sums = new Float64Array(n);
   for (let d = 0; d < deals; d++) {
     const dealt = dealAnyhow(state, idx, random);
     // Each candidate meets the same deal, so luck cancels out of the comparison.
-    for (let m = 0; m < legal.length; m++) {
-      const c = legal[m];
+    for (let m = 0; m < n; m++) {
+      const c = cands[m];
       const hands = dealt.map((h) => h.slice()), seen = state.seen.slice(), voids = state.voids.map((v) => v.slice());
       const trick = state.trick.map((p) => ({ seat: p.seat, card: p.card }));
       hands[idx].splice(hands[idx].indexOf(c), 1);
@@ -324,21 +422,27 @@ function search(state, idx, deals, random) {
       seen[c] = 1;
       trick.push({ seat: idx, card: c });
       const p0 = playOut(hands, trick, (idx + 1) & 3, state.trump, seen, voids, state.pts[0]);
-      sums[m] += worth(team === 0 ? p0 : 120 - p0);
+      sums[m] += vals[m * deals + d] = worth(team === 0 ? p0 : 120 - p0);
     }
   }
-  return legal.map((card, m) => ({ card, v: sums[m] / deals })).sort((a, b) => b.v - a.v);
+  let best = 0;
+  for (let m = 1; m < n; m++) if (sums[m] > sums[best]) best = m;
+  if (own < 0) return cands[best];
+  if (best === own) return sense;
+  let sum = 0, squares = 0;
+  for (let d = 0; d < deals; d++) { const x = vals[best * deals + d] - vals[own * deals + d]; sum += x; squares += x * x; }
+  const gain = sum / deals, error = Math.sqrt(Math.max(0, squares / deals - gain * gain) / deals);
+  return gain > slack && gain > error ? cands[best] : sense;
 }
 
 // ---------- the waiter's advice (also plays for absent people) ----------
 function adviseCard(state, idx) {
-  const hand = state.seats[idx].hand, legal = legalCards(hand, state.trick);
-  if (legal.length === 1) return legal[0];
-  const sense = senseCard(hand, state.trick, idx, state.trump, state.seen, state.voids, FLAT);
-  const ranked = search(state, idx, config.adviceSearch, mulberry(state.serial * 7919 + idx));
+  const hand = state.seats[idx].hand;
+  const sound = soundCards(hand, state.trick, idx, state.trump, state.seen, state.voids, friendCard(state, idx));
+  if (sound.length === 1) return sound[0];
+  const sense = senseCard(hand, state.trick, idx, state.trump, state.seen, state.voids, FLAT, sound);
   // Where the look-ahead sees no real difference, plain card sense decides.
-  const own = ranked.find((r) => r.card === sense);
-  return own && ranked[0].v - own.v < 0.012 ? sense : ranked[0].card;
+  return lookAhead(state, idx, sound, sense, config.adviceSearch, config.adviceSearch * 3, mulberry(state.serial * 7919 + idx), 0.012);
 }
 // viewFor runs ten times a second, but the advice only changes when something happens at the table.
 const ADVICE = new WeakMap();
@@ -351,22 +455,23 @@ function adviceFor(state, idx) {
   return { type: 'play', card: a.card };
 }
 
+const FORGOTTEN = [[], [], [], []];
 function botCard(state, idx, ctx) {
-  const seat = state.seats[idx], hand = seat.hand, legal = legalCards(hand, state.trick);
+  const seat = state.seats[idx], hand = seat.hand;
   const roll = randomFloat(ctx);
-  if (legal.length === 1) return legal[0];
+  if (legalCards(hand, state.trick).length === 1) return legalCards(hand, state.trick)[0];
   const bend = config.temperaments[seat.temper] || FLAT;
   const level = config.levels[state.rules.level] || config.levels.boteco;
-  // A slip: any card that follows the rules.
-  if (roll < level.slip * bend.noise) return legal[Math.floor(((roll * 7919) % 1) * legal.length)];
   // The friendly table forgets who is out of what.
-  const voids = level.search ? state.voids : [[], [], [], []];
-  const sense = senseCard(hand, state.trick, idx, state.trump, state.seen, voids, bend);
+  const voids = level.search ? state.voids : FORGOTTEN;
+  const sound = soundCards(hand, state.trick, idx, state.trump, state.seen, voids, friendCard(state, idx));
+  if (sound.length === 1) return sound[0];
+  // A slip: any card that is not plainly wrong.
+  if (roll < level.slip * bend.noise) return sound[Math.floor(((roll * 7919) % 1) * sound.length)];
+  const sense = senseCard(hand, state.trick, idx, state.trump, state.seen, voids, bend, sound);
   if (!level.search) return sense;
-  const ranked = search(state, idx, level.search, mulberry(Math.floor(roll * 4294967296)));
   // The regular's own habit wins where the look-ahead sees little between the cards.
-  const own = ranked.find((r) => r.card === sense), slack = 0.03 + bend.noise * 0.03 * (10 / level.search);
-  return own && ranked[0].v - own.v < slack ? sense : ranked[0].card;
+  return lookAhead(state, idx, sound, sense, level.search, level.most, mulberry(Math.floor(roll * 4294967296)), 0.03 + bend.noise * 0.03 * (10 / level.search));
 }
 
 // ---------- the hand: deal, tricks, count ----------

@@ -1,6 +1,6 @@
 // The name plates round the table and the speech bubbles. Names are player-chosen text: only ever text nodes.
 import { seatSpots } from './layout.js';
-import { teamOf } from '../logic.js';
+import { teamOf, winningPlay } from '../logic.js';
 import { t } from './i18n.js';
 
 export function make(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -17,7 +17,7 @@ export class SeatPlates {
     const spots = seatSpots(view.you);
     this.els = view.seats.map((s, i) => {
       const el = make('div', 'plate ' + sideOf(view, i) + (spots[i].self ? ' self' : '') + (spots[i].y < 90 ? ' below' : ''));
-      el.append(make('div', 'bubble'), make('div', 'nm', s.kind === 'human' && i === view.you ? (s.name === 'You' ? t('you') : s.name) : s.name), make('div', 'tp'), make('div', 'dl', t('dealer')));
+      el.append(make('div', 'bubble'), make('div', 'nm', s.kind === 'human' && i === view.you ? (s.name === 'You' ? t('you') : s.name) : s.name), make('div', 'tp'), make('div', 'dl', t('dealer')), make('div', 'wn', t('winning')));
       el.style.left = spots[i].x + 'px'; el.style.top = spots[i].y + 'px';
       this.root.append(el);
       return el;
@@ -26,8 +26,11 @@ export class SeatPlates {
   }
   update(view) {
     this.build(view);
+    // Whose card holds the trick so far, once there is more than one card to compare.
+    const holds = view.phase === 'playing' && !view.clearing && view.trick.length > 1 ? view.trick[winningPlay(view.trick, view.trump)].seat : -1;
     view.seats.forEach((s, i) => {
       const el = this.els[i], playing = view.phase === 'playing';
+      el.classList.toggle('holds', holds === i);
       el.classList.toggle('turn', playing && view.turn === i);
       el.classList.toggle('taker', playing && view.clearing && view.taker === i);
       el.classList.toggle('away', s.kind === 'human' && !s.connected);

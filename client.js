@@ -42,6 +42,7 @@ setLang(store.get('lang', /^pt/i.test(navigator.language || '') ? 'pt' : 'en'));
 document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
 for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
 for (const el of document.querySelectorAll('[data-a]')) el.setAttribute('aria-label', t(el.dataset.a));
+for (const el of document.querySelectorAll('[data-p]')) el.placeholder = t(el.dataset.p);
 // The rules. These strings carry markup from src/i18n.js only.
 {
   const fill = (root, key, n) => { root.replaceChildren(...Array.from({ length: n }, (_, i) => { const li = document.createElement('li'); li.innerHTML = t(key + (i + 1)); return li; })); };
@@ -113,7 +114,7 @@ ost.setMuted(audio.isMuted());
 const app = globalThis.BotecoHost;
 
 // ---------- game state ----------
-let state = null, view = null, lastEventId = 0, screen = 'title', sawOver = false, lastClockSec = -1;
+let state = null, view = null, lastEventId = 0, screen = 'title', lastClockSec = -1;
 let sel = null, adviceShown = null, dealing = false, refusal = '';
 // How often you chose what the waiter would have, for the result screen.
 let tally = { moves: 0, same: 0 };
@@ -121,6 +122,11 @@ let tally = { moves: 0, same: 0 };
 let pending = 0;
 let introDone = store.get('intro', 0) >= 1, introOpen = false;
 let panelAt = 0; // when the hand's result may cover the table
+// The last trick is gathered in before the hand's result covers the table. After the last hand of a match that panel
+// stays for FINAL_MS, its button counting down, and then gives way to the result screen; `finalAt` is when (0: not
+// counting, either not there yet or the player touched the panel to keep reading).
+const PANEL_MS = 900, FINAL_MS = 4500;
+let finalAt = 0;
 const timers = new Set();
 const later = (ms, fn) => { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); };
 const dropTimers = () => { for (const id of timers) clearTimeout(id); timers.clear(); };
@@ -134,7 +140,7 @@ function setScreen(name) {
   setOverlay(null);
   screen = name; stage.dataset.screen = name;
   for (const id of SCREENS) $(id).hidden = id !== name;
-  if (name !== 'table') { $('callout').hidden = true; $('standings').hidden = true; closeIntro(); }
+  if (name !== 'table') { $('callout').hidden = true; $('standings').hidden = true; finalAt = 0; closeIntro(); }
   if (name === 'title') { showRecord(); paintResume(); }
 }
 
@@ -250,7 +256,7 @@ function goBack() {
 
 // Shared by every session: sit down at a freshly dealt table, or back at a saved one.
 function enterTable(resumed = false) {
-  dropTimers(); sawOver = false; pending = 0; sel = null; adviceShown = null; refusal = ''; panelAt = 0;
+  dropTimers(); finalAt = 0; pending = 0; sel = null; adviceShown = null; refusal = ''; panelAt = 0;
   tally = { moves: 0, same: 0 };
   view = session.view();
   if (!view) return;
@@ -293,7 +299,6 @@ function refresh() {
   plates.update(view);
   fresh.forEach((e, i) => { if (i >= quiet) onEvent(e); else if (e.kind === 'hand') newHand(); });
   paintTable(fresh.length > 0 && !quiet);
-  if (view.phase === 'over' && !sawOver) { sawOver = true; later(4200, showResult); }
   if (fresh.length) saveTable();
 }
 function newHand() { sel = null; adviceShown = null; refusal = ''; dealing = true; panelAt = 0; plates.hush(); }
@@ -303,7 +308,8 @@ function onEvent(e) {
   const me = e.seat === view.you && view.you >= 0;
   switch (e.kind) {
     case 'hand':
-      newHand(); audio.sfx('deal');
+      newHand();
+      for (let i = 0; i < 7; i++) later(i * 60, () => audio.sfx('deal'));
       callout(t('call.trump', { s: suitName(L.suitOf(e.card)) }), '', 1700);
       break;
     case 'turn':
@@ -316,13 +322,14 @@ function onEvent(e) {
       break;
     case 'trick':
       later(380, () => { if (!view) return; audio.sfx(sideOf(view, e.seat) === 'us' ? 'take' : 'lost', panOf(e.seat)); plates.say(e.seat, e.count ? t('say.take', { n: e.count }) : t('say.zero'), sideOf(view, e.seat), 1150); });
+      say(me ? t('sr.trickYou', { n: e.count }) : t('sr.trick', { name: nameOf(e.seat), n: e.count }));
       break;
     case 'clear': audio.sfx('clear', panOf(e.seat)); break;
     case 'timeout': audio.sfx('timeout'); callout(me ? t('call.timeoutYou') : t('call.timeout', { name: nameOf(e.seat) }), 'red', 1800); break;
     case 'end': {
-      panelAt = performance.now() + 1500; later(1550, paintTable);
+      panelAt = performance.now() + PANEL_MS; later(PANEL_MS + 20, paintTable);
       const ours = e.team >= 0 && view.you >= 0 && e.team === L.teamOf(view.you);
-      if (e.how === 'bandeira' || e.how === 'capote') later(250, () => { callout(t('call.' + e.how), ours ? 'good' : 'red', 1300); audio.sfx(ours ? 'flag' : 'bad'); if (!ours) buzz([60, 50, 90]); });
+      if (e.how === 'bandeira' || e.how === 'capote') later(120, () => { callout(t('call.' + e.how), ours ? 'good' : 'red', 1300); audio.sfx(ours ? 'flag' : 'bad'); if (!ours) buzz([60, 50, 90]); });
       break;
     }
   }
@@ -336,9 +343,14 @@ const leadSuit = () => (view.trick.length ? L.suitOf(view.trick[0].card) : -1);
 
 // The first tap lifts a card and the second plays it; with one-tap play the first tap is enough.
 function tapCard(c) {
-  if (screen !== 'table' || overlay || introOpen || !myTurn()) return;
+  if (screen !== 'table' || overlay || introOpen) return;
+  if (!myTurn()) {
+    // Not yet: the card shakes its head and the strip says whose turn it is.
+    if (view?.phase === 'playing' && !view.clearing && view.turn >= 0 && view.turn !== view.you) { refusal = t('hint.wait', { name: nameOf(view.turn) }); hand.refuse(c); say(refusal); paintTable(); }
+    return;
+  }
   refusal = '';
-  if (!legal(c)) { refusal = t('no.follow', { s: suitName(leadSuit()) }); hand.refuse(c); audio.sfx('bad'); paintTable(); return; }
+  if (!legal(c)) { refusal = t('no.follow', { s: suitName(leadSuit()) }); hand.refuse(c); audio.sfx('bad'); say(refusal); paintTable(); return; }
   if (settings.quick || sel === c) { sel = c; doPlay(); return; }
   sel = c; audio.sfx('pick'); paintTable();
 }
@@ -415,7 +427,7 @@ function paintTable(animate = false) {
   // Your hand first: the trick's animation starts where the played card lay.
   const over = v.phase === 'handover' || v.phase === 'over', deal = dealing;
   dealing = false;
-  hand.update(over ? [] : cards, sel, c => turn && !legal(c), { deal, live: turn, hint: turn && adviceShown ? adviceShown.card : null });
+  hand.update(over ? [] : cards, sel, c => turn && !legal(c), { deal, live: turn, hint: turn && adviceShown ? adviceShown.card : null, trump: v.trump });
   trick.update(v, hand.left, animate);
   // Controls.
   setHidden($('bar'), over);
@@ -435,7 +447,7 @@ const baseGames = { jogo: 1, capote: 2, bandeira: 4, tie: 0 };
 function paintStandings() {
   const v = view, el = $('standings'), h = v.last, show = (v.phase === 'handover' || v.phase === 'over') && !!h && performance.now() >= panelAt;
   if (!show) { setHidden(el, true); el.key = ''; return; }
-  const final = v.phase === 'over';
+  const final = v.phase === 'over', ours = h.team >= 0 && v.you >= 0 && h.team === L.teamOf(v.you);
   setText($('btn-continue'), t(final ? 'btn.final' : v.ready ? 'btn.waiting' : 'btn.next')); setDisabled($('btn-continue'), !final && v.ready);
   if (el.key === h.round) return;
   el.key = h.round;
@@ -448,9 +460,17 @@ function paintStandings() {
   $('st-fill').style.width = (pu / 1.2).toFixed(1) + '%';
   $('st-how').textContent = h.team < 0 ? t(v.rules.tieCarries ? 'end.how.tie' : 'end.how.tie0')
     : t('end.how.' + h.kind, { n: gamesText(h.award) }) + (h.award > baseGames[h.kind] ? ' ' + t('end.plus') : '');
+  // A capote or a bandeira is stamped across the panel.
+  const big = h.kind === 'capote' || h.kind === 'bandeira';
+  $('st-stamp').hidden = !big; $('st-stamp').textContent = big ? t('call.' + h.kind) : '';
+  const [tu, tt] = sides(h.tricks);
+  $('st-tricks').textContent = t('end.tricks', { a: tu, b: tt });
   $('st-gus').textContent = gu; $('st-gthem').textContent = gt;
-  $('st-note').textContent = t('end.score', { g: gamesText(v.rules.goal) });
+  $('st-note').textContent = final ? t('end.over') : t('end.score', { g: gamesText(v.rules.goal) });
+  el.classList.toggle('final', final);
   el.hidden = false;
+  if (!big && h.team >= 0 && !watch) audio.sfx(ours ? 'glass' : 'lost');
+  finalAt = final ? performance.now() + FINAL_MS : 0;
   if (!overlay) $('btn-continue').focus({ preventScroll: true });
 }
 function updateClock(frac) {
@@ -461,8 +481,27 @@ function updateClock(frac) {
   $('clock').classList.toggle('hurry', sec <= 8);
   if (sec !== lastClockSec) { if (sec <= 5 && sec > 0) audio.sfx('tick'); lastClockSec = sec; }
 }
-// Screen readers hear whose turn it is, with the cards that may be played.
-function announceTurn() { $('sr').textContent = `${t('sr.turn')} ${hintText()} ${(view.legal || []).map(cardName).join(', ')}`; }
+// The button of the hand's result drains while something is about to happen by itself: the result screen after the
+// last hand, the next deal at an online table.
+function paintCountdown(now, frac) {
+  let left = -1;
+  if (view && screen === 'table' && !$('standings').hidden) {
+    if (view.phase === 'over') left = finalAt ? (finalAt - now) / FINAL_MS : -1;
+    else if (view.phase === 'handover' && inRoom()) left = (view.handoverEndsAt - session.tickNow(frac)) / L.config.handoverTicks;
+  }
+  const b = $('btn-continue'), on = left >= 0, x = on ? Math.max(0, Math.min(1, left)).toFixed(3) : '';
+  if (b.classList.contains('timed') !== on) b.classList.toggle('timed', on);
+  if (b.key !== x) { b.key = x; b.style.setProperty('--left', x || '0'); }
+  if (finalAt && now >= finalAt && view?.phase === 'over' && screen === 'table' && !overlay) { finalAt = 0; showResult(); }
+}
+// Screen readers hear what happens through #sr: what lies on the table and whose turn it is with the cards that may be
+// played, who takes each trick, and why a card was refused.
+function say(text) { const el = $('sr'); el.textContent = ''; el.textContent = text; }
+function announceTurn() {
+  const v = view, on = v.trick.map(p => t('sr.play', { name: nameOf(p.seat), card: cardName(p.card) })).join('; ');
+  const lead = v.trick.length > 1 ? ' ' + t('sr.winning', { name: nameOf(v.trick[L.winningPlay(v.trick, v.trump)].seat) }) : '';
+  say(`${t('sr.turn')} ${on ? t('sr.table', { list: on }) + lead + ' ' : ''}${hintText()} ${t('sr.can', { list: (v.legal || []).map(cardName).join(', ') })}`);
+}
 
 // ---------- first table ----------
 // The first match is dealt under a short card with the rules that matter at once; the table waits until it is closed.
@@ -553,14 +592,20 @@ function showResult() {
     store.set('record', record);
   }
   $('res-title').textContent = watch ? t('res.watch') : t(win ? 'res.win' : 'res.loss');
-  $('res-rank').textContent = Math.min(gu, gt) === 0 ? t('res.pente', { a: Math.max(gu, gt) }) : t('res.score', { a: gu, b: gt });
-  $('res-list').replaceChildren(...v.log.slice(-8).map(h => {
+  // The games, each pair in its colour; a match won to nil gets its own line.
+  $('res-rank').replaceChildren(make('small', 'us', t(watch ? 'team.a' : 'us')), make('b', 'us', gu), make('i', '', '×'), make('b', 'them', gt), make('small', 'them', t(watch ? 'team.b' : 'them')));
+  $('res-rank').setAttribute('aria-label', t('res.score', { a: gu, b: gt }));
+  $('res-flag').hidden = Math.min(gu, gt) !== 0; $('res-flag').textContent = t('res.pente', { a: Math.max(gu, gt) });
+  // One line per hand, the last ones if the match was long: the count, how it was won, and what it paid to whom.
+  $('res-list').replaceChildren(...v.log.slice(-6).map(h => {
     const li = make('li', h.team < 0 ? 'tie' : h.team === us ? 'us' : 'them'), [a, b] = [h.pts[us], h.pts[1 - us]];
-    li.append(make('span', 'n', t('res.row', { n: h.round })), make('span', 'w', `${a} × ${b}`), make('span', 't', h.kind === 'tie' ? t('end.tie') : h.kind === 'jogo' ? '' : t('call.' + h.kind)),
-      make('span', 'p', h.team < 0 ? '–' : '+' + h.award), make('span', 'd', h.team < 0 ? '' : t(watch ? (h.team ? 'team.b' : 'team.a') : h.team === us ? 'us' : 'them')));
+    const how = make('span', 't ' + h.kind, t('res.kind.' + h.kind));
+    if (h.team >= 0 && h.award > baseGames[h.kind]) how.append(make('small', '', t('res.carry')));
+    li.append(make('span', 'n', t('res.row', { n: h.round })), make('span', 'w', `${a} × ${b}`), how,
+      make('span', 'd', h.team < 0 ? '' : t(watch ? (h.team ? 'team.b' : 'team.a') : h.team === us ? 'us' : 'them')), make('span', 'p', h.team < 0 ? '–' : '+' + h.award));
     return li;
   }));
-  $('res-detail').textContent = [t('res.hands', { n: v.round }), !watch && tally.moves ? t('res.review', { a: tally.same, b: tally.moves }) : ''].join(' ');
+  $('res-detail').textContent = [v.round === 1 ? t('res.hands1') : t('res.hands', { n: v.round }), !watch && tally.moves ? t('res.review', { a: tally.same, b: tally.moves }) : ''].join(' ');
   const k = session.kind;
   $('again').hidden = k === 'guest'; $('res-setup').hidden = k !== 'solo'; $('res-lobby').hidden = k !== 'host'; $('res-wait').hidden = k !== 'guest';
   $('res-title-btn').textContent = t(k === 'host' ? 'lobby.close' : k === 'guest' ? 'menu.leave' : 'res.title');
@@ -737,7 +782,7 @@ function paintLobby() {
     $('lobby-toggles').replaceChildren(...RULES.map(([k, rk]) => { const c = check('lb-check', rk, l.settings[k], on => hostSet({ [k]: on })); c.firstChild.disabled = !host; return c; }));
     paintChoices();
   }
-  for (const root of document.querySelectorAll('[data-room]')) { root.classList.toggle('readonly', !host); for (const b of root.children) b.tabIndex = host ? 0 : -1; }
+  for (const root of document.querySelectorAll('[data-room]')) { root.classList.toggle('readonly', !host); for (const b of root.children) { b.tabIndex = host ? 0 : -1; if (host) b.removeAttribute('aria-disabled'); else b.setAttribute('aria-disabled', 'true'); } }
 }
 function hostSet(patch) {
   if (session.kind !== 'host') return;
@@ -782,7 +827,9 @@ function showJoin(code = '') {
 // ---------- buttons ----------
 const on = (id, fn) => $(id).addEventListener('click', e => { audio.unlock(); audio.sfx('click'); fn(e); });
 on('btn-menu', openMenu); on('tm-back', () => setOverlay(null)); on('tm-how', () => setOverlay('help')); on('tm-leave', leaveTable);
-on('btn-continue', () => { if (view?.phase === 'over') { dropTimers(); showResult(); return; } send({ type: 'continue' }); paintTable(); });
+on('btn-continue', () => { if (view?.phase === 'over') { finalAt = 0; showResult(); return; } send({ type: 'continue' }); paintTable(); });
+// A touch on the last hand's panel keeps it up: the result screen then waits for the button.
+$('standings').addEventListener('pointerdown', e => { if (finalAt && !e.target.closest('button')) finalAt = 0; });
 $('btn-play').addEventListener('click', doPlay); $('btn-advice').addEventListener('click', askAdvice);
 on('intro-go', closeIntro);
 on('start', startTable); on('resume', resumeTable); on('btn-lobby', createLobby); on('btn-join', () => showJoin());
@@ -847,9 +894,10 @@ function frame(now) {
   if (redraw || now - lastDraw >= DRAW_MS) {
     redraw = false; lastDraw = now;
     g.setTransform(pxScale, 0, 0, pxScale, 0, 0);
-    renderer.draw(screen === 'table' ? view : null, now, pxScale);
+    renderer.draw(screen === 'table' ? view : null, now, pxScale, screen === 'result');
     if (view && screen === 'table') {
-      updateClock(tableHeld() ? 0 : (steps % LOGIC_EVERY) / LOGIC_EVERY);
+      const frac = tableHeld() ? 0 : (steps % LOGIC_EVERY) / LOGIC_EVERY;
+      updateClock(frac); paintCountdown(now, frac);
     }
   }
   requestAnimationFrame(frame);

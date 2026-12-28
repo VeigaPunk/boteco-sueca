@@ -1,7 +1,9 @@
 // The bar behind the cards, on canvas: a corner boteco at dusk with a wine-red wall, blue and white azulejos, a string
 // of festa flags, and a wooden table with a green cloth for the cards. Flat vector shapes with thick ink outlines. The
-// still parts are drawn once into a bitmap; the flags, the hill's lights and the beer's bubbles move on top. The caller
-// has applied the stage transform.
+// still parts are drawn once into a bitmap; the flags, the hill's lights and the beer's bubbles move on top. The glasses,
+// the dish and the bottle are two small bitmaps of their own: at the card table they stand where the game left them, and
+// behind a menu they are pushed to the ends of the cloth, clear of the sign and its buttons. The caller has applied the
+// stage transform.
 import { STAGE, TABLE, seatSpots } from './layout.js';
 
 const INK = '#1c1613', TAU = Math.PI * 2;
@@ -109,6 +111,8 @@ function drawTable(c) {
   for (let i = 0; i <= 12; i++) for (const yy of [y + m + 1, y + h - m - 1]) { const xx = x + m + 34 + (i * (w - m * 2 - 68)) / 12; c.beginPath(); c.arc(xx, yy, 2.6, 0, TAU); c.fill(); c.stroke(); }
 }
 const GLASS = { x: 300, y: 318 };
+// The two groups of things on the cloth: the box each is drawn in, and how far it moves aside behind a menu.
+const PROPS = [{ x: 276, y: 268, w: 112, h: 78, aside: -94 }, { x: 634, y: 236, w: 104, h: 106, aside: 40 }];
 function glass(c, x, y, fill = 1) {
   c.fillStyle = 'rgba(60,30,5,.3)'; ell(c, x + 5, y + 4, 18, 6); c.fill();
   const p = () => { c.beginPath(); c.moveTo(x - 13, y - 40); c.lineTo(x - 9, y); c.quadraticCurveTo(x, y + 5, x + 9, y); c.lineTo(x + 13, y - 40); c.closePath(); };
@@ -117,12 +121,14 @@ function glass(c, x, y, fill = 1) {
   c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 1.6; for (let k = -2; k <= 2; k++) { c.beginPath(); c.moveTo(x + k * 5, y - 22); c.lineTo(x + k * 3.6, y + 4); c.stroke(); }
   c.restore(); p(); ink(c);
 }
-function drawProps(c) {
+function drawPropsLeft(c) {
   glass(c, GLASS.x, GLASS.y);
   // Tremoços in a steel dish, as the game likes them.
   c.fillStyle = 'rgba(60,30,5,.3)'; ell(c, 355, 330, 27, 9); c.fill();
   c.fillStyle = '#c9d1d0'; ell(c, 352, 324, 25, 11); c.fill(); ink(c); c.fillStyle = '#8e9a9b'; ell(c, 352, 322, 19, 7); c.fill();
   c.fillStyle = '#f0c23c'; for (const [a, b, t] of [[342, 320, 0.4], [350, 318, -0.5], [359, 320, 0.2], [347, 324, 0.1], [356, 324, -0.3]]) { c.beginPath(); c.ellipse(a, b, 5.5, 3.2, t, 0, TAU); c.fill(); c.lineWidth = 1.4; c.stroke(); }
+}
+function drawPropsRight(c) {
   // The big bottle in its cooler sleeve, with a second glass.
   c.fillStyle = 'rgba(60,30,5,.3)'; ell(c, 666, 327, 24, 8); c.fill();
   c.beginPath(); c.moveTo(647, 286); c.quadraticCurveTo(655, 272, 655, 250); c.lineTo(667, 250); c.quadraticCurveTo(667, 272, 675, 286); c.closePath(); c.fillStyle = '#7b3f1d'; c.fill(); ink(c);
@@ -144,12 +150,18 @@ function cardBack(c) {
 }
 
 export function createRenderer(g) {
-  let still = null, scale = 0, back = null;
+  let still = null, scale = 0, back = null, props = [];
   function build(s) {
     scale = s;
     still = document.createElement('canvas'); still.width = Math.ceil(STAGE.w * s); still.height = Math.ceil(STAGE.h * s);
     const c = still.getContext('2d'); c.scale(s, s);
-    drawWall(c); drawStreet(c); drawDoor(c); drawShade(c); drawTable(c); drawProps(c);
+    drawWall(c); drawStreet(c); drawDoor(c); drawShade(c); drawTable(c);
+    props = PROPS.map((p, i) => {
+      const el = document.createElement('canvas'); el.width = Math.ceil(p.w * s); el.height = Math.ceil(p.h * s);
+      const pc = el.getContext('2d'); pc.scale(s, s); pc.translate(-p.x, -p.y);
+      (i ? drawPropsRight : drawPropsLeft)(pc);
+      return el;
+    });
     back = document.createElement('canvas'); back.width = Math.ceil(36 * s); back.height = Math.ceil(48 * s);
     const b = back.getContext('2d'); b.scale(s, s); b.translate(18, 24); cardBack(b);
   }
@@ -175,7 +187,8 @@ export function createRenderer(g) {
     });
   }
   return {
-    draw(view, now, px) {
+    // `bare` leaves the glasses and the bottle off the cloth: the result slate lies right where they stand.
+    draw(view, now, px, bare) {
       if (!still || px !== scale) build(px);
       g.drawImage(still, 0, 0, still.width / scale, still.height / scale);
       const k = calm() ? 0 : now;
@@ -189,7 +202,9 @@ export function createRenderer(g) {
         g.beginPath(); g.moveTo(x - 9, y); g.lineTo(x + 9, y); g.lineTo(x + sway, y + 21); g.closePath();
         g.fillStyle = FLAG_COLS[i % FLAG_COLS.length]; g.fill(); g.lineWidth = 1.8; g.stroke();
       });
-      if (!calm()) { g.fillStyle = 'rgba(255,248,215,.75)'; for (let i = 0; i < 5; i++) { const u = (now / (1500 + i * 210) + i * 0.37) % 1; g.beginPath(); g.arc(GLASS.x - 6 + i * 3, GLASS.y - 3 - u * 26, 1.1, 0, TAU); g.fill(); } }
+      if (!bare) PROPS.forEach((p, i) => g.drawImage(props[i], p.x + (view ? 0 : p.aside), p.y, p.w, p.h));
+      const gx = GLASS.x + (view ? 0 : PROPS[0].aside);
+      if (!bare && !calm()) { g.fillStyle = 'rgba(255,248,215,.75)'; for (let i = 0; i < 5; i++) { const u = (now / (1500 + i * 210) + i * 0.37) % 1; g.beginPath(); g.arc(gx - 6 + i * 3, GLASS.y - 3 - u * 26, 1.1, 0, TAU); g.fill(); } }
       if (view) fans(view, now); else shown.clear();
     },
   };

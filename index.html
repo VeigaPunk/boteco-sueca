@@ -11,7 +11,7 @@
 <link rel="modulepreload" href="./src/net.js"><link rel="modulepreload" href="./src/i18n.js"><link rel="modulepreload" href="./src/table.js">
 </head>
 <body>
-<!-- Words come from src/i18n.js: data-t fills the text, data-h trusted markup, data-a the aria-label. -->
+<!-- Words come from src/i18n.js: data-t fills the text, data-a the aria-label, data-p the placeholder. -->
 <div id="frame">
 <canvas id="game" width="960" height="540" aria-hidden="true"></canvas>
 <p id="turn-hint"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="10" width="12" height="19" rx="2"/><path d="M8.5 26h3"/><path d="M19 5.5a10 10 0 0 1 9 9.5"/><path d="M25 13l3 2.2 2-3.2"/></svg><span data-t="turnHint"></span></p>
@@ -32,7 +32,7 @@
   <p id="sr" class="sr-only" aria-live="polite"></p>
 
   <div id="bar" hidden>
-    <div id="hint" aria-live="polite"></div>
+    <div id="hint"></div>
     <div id="clock"><div id="clock-fill"></div></div>
     <div id="acts">
       <button id="btn-advice" class="ghost" data-t="btn.advice"></button>
@@ -41,11 +41,13 @@
   </div>
   <div id="hand" role="group" data-a="aria.hand"></div>
 
-  <div id="standings" hidden role="dialog" aria-labelledby="st-title">
+  <div id="standings" hidden role="dialog" aria-labelledby="st-title" aria-describedby="st-who st-how">
     <h2 id="st-title"></h2>
     <p id="st-who"></p>
+    <p id="st-stamp" hidden></p>
     <div id="st-bar"><b id="st-us"></b><span class="st-track"><i id="st-fill"></i><u></u></span><b id="st-them"></b></div>
     <p id="st-how"></p>
+    <p id="st-tricks"></p>
     <div id="st-match"><span class="us"><small data-t="us"></small><b id="st-gus"></b></span><span class="st-x">×</span><span class="them"><b id="st-gthem"></b><small data-t="them"></small></span></div>
     <p id="st-note"></p>
     <button id="btn-continue" class="brass"></button>
@@ -64,18 +66,21 @@
   <section id="title" class="screen">
     <h1><span>Boteco</span> Sueca</h1>
     <p class="tag" data-t="app.tag"></p>
+    <!-- The sign and the one big button lie on the cloth; the other doors stand in a row under the table. -->
     <div class="menu">
-      <div class="menu-pair">
+      <div class="menu-pair menu-main">
         <button id="resume" class="brass big" hidden></button>
         <button id="start" class="brass big" data-t="title.play"></button>
       </div>
-      <div class="menu-pair" id="lobby-pair">
-        <button id="btn-lobby" class="ghost" data-t="title.lobby"></button>
-        <button id="btn-join" class="ghost" data-t="title.join"></button>
-      </div>
-      <div class="menu-pair">
-        <button id="btn-setup" class="ghost" data-t="title.setup"></button>
-        <button id="btn-how" class="ghost" data-t="title.how"></button>
+      <div class="menu-more">
+        <div class="menu-pair" id="lobby-pair">
+          <button id="btn-lobby" class="ghost" data-t="title.lobby"></button>
+          <button id="btn-join" class="ghost" data-t="title.join"></button>
+        </div>
+        <div class="menu-pair">
+          <button id="btn-setup" class="ghost" data-t="title.setup"></button>
+          <button id="btn-how" class="ghost" data-t="title.how"></button>
+        </div>
       </div>
     </div>
     <p id="title-record" class="record"></p>
@@ -124,7 +129,7 @@
         <div class="lb-head lb-room"><span data-t="lobby.code"></span> <b id="lobby-code" class="lb-code"></b></div>
         <div class="lb-invite"><button id="invite-copy" class="brass"></button><button id="invite-share" class="brass" data-t="lobby.share"></button></div>
         <label class="lb-head" for="lobby-name" data-t="lobby.name"></label>
-        <input id="lobby-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false">
+        <input id="lobby-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" enterkeyhint="done" data-p="name.ph">
         <div id="lobby-settings">
           <div class="stakes" data-choice="goal" data-room></div>
           <div class="stakes" data-choice="level" data-room></div>
@@ -151,7 +156,7 @@
       <label class="lb-head" for="join-input" data-t="join.codeL"></label>
       <input id="join-input" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="K7MP2Q" aria-describedby="join-status">
       <label class="lb-head" for="join-name" data-t="join.nameL"></label>
-      <input id="join-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" enterkeyhint="go">
+      <input id="join-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" enterkeyhint="go" data-p="name.ph">
     </div>
     <p id="join-status" class="sub" role="status" aria-live="polite"></p>
     <div class="menu row">
@@ -171,7 +176,8 @@
 
   <section id="result" class="screen" hidden>
     <h2 id="res-title"></h2>
-    <p id="res-rank" class="rank"></p>
+    <p id="res-rank"></p>
+    <p id="res-flag" hidden></p>
     <ol id="res-list"></ol>
     <p id="res-detail" class="sub"></p>
     <div class="menu row">

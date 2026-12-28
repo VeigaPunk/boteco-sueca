@@ -4,6 +4,7 @@ import { cardEl } from './cards.js';
 import { LABELS, rankOf, suitOf, winningPlay } from '../logic.js';
 import { HAND, CENTER, handXs, seatSpots } from './layout.js';
 import { t } from './i18n.js';
+import { sideOf } from './ui.js';
 
 const EASE = 'cubic-bezier(.2,.8,.3,1)';
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -13,9 +14,9 @@ export class Hand {
   constructor(root, onTap) { this.root = root; this.onTap = onTap; this.els = new Map(); this.left = new Map(); this.key = ''; }
   clear() { this.root.textContent = ''; this.els.clear(); this.left.clear(); this.key = ''; }
   // cards: ids in the order held; sel: the raised card or null; dull: a card that cannot be played now; hint: the
-  // waiter's card; deal: a new hand slides in.
-  update(cards, sel, dull, { deal = false, live = false, hint = null } = {}) {
-    const key = JSON.stringify([cards, sel, cards.map(dull), live, deal, hint]);
+  // waiter's card; deal: a new hand slides in; trump: the trump suit, whose cards carry a brass tab.
+  update(cards, sel, dull, { deal = false, live = false, hint = null, trump = -1 } = {}) {
+    const key = JSON.stringify([cards, sel, cards.map(dull), live, deal, hint, trump]);
     if (key === this.key) return;
     this.key = key;
     if (deal) { this.root.textContent = ''; this.els.clear(); }
@@ -31,10 +32,11 @@ export class Hand {
         this.els.set(c, el);
       }
       // A gap between suits makes the hand read at a glance.
-      const on = sel === c, y = HAND.y - (on ? 16 : 0);
+      const on = sel === c, y = HAND.y - (on ? 14 : 0);
       el.at = { x: xs[i], y };
       el.style.setProperty('--at', `translate(${xs[i].toFixed(1)}px, ${y}px)`);
       el.classList.toggle('sel', on); el.classList.toggle('dull', !on && dull(c)); el.classList.toggle('hint', hint === c && !on);
+      el.classList.toggle('trump', suitOf(c) === trump);
       el.setAttribute('aria-label', cardName(c)); el.setAttribute('aria-pressed', String(on));
       el.tabIndex = live ? 0 : -1;
       if (this.root.children[i] !== el) this.root.insertBefore(el, this.root.children[i] || null);
@@ -82,9 +84,11 @@ export class Trick {
       el.animate([{ transform: from }, { transform: to }], { duration: 260, easing: EASE, fill: 'backwards' });
     });
     this.taker = view.taker;
-    const w = view.trick.length ? view.trick[winningPlay(view.trick, view.trump)] : null;
+    // The card that holds the trick glows in its pair's colour.
+    const w = view.trick.length ? view.trick[winningPlay(view.trick, view.trump)] : null, side = w ? sideOf(view, w.seat) : '';
     for (const [k, el] of this.els) {
       const win = !!w && k === w.seat + ':' + w.card;
+      el.classList.toggle('us', win && side === 'us'); el.classList.toggle('them', win && side === 'them');
       el.classList.toggle('win', win && view.clearing); el.classList.toggle('top', win && !view.clearing && view.trick.length > 1);
       el.classList.toggle('old', view.clearing && !win);
     }

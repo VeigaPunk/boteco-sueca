@@ -1,6 +1,7 @@
-// Rules, computer players and hidden information. Run: node tests/rules.mjs
+// Rules, computer players, hidden information and the two languages. Run: node tests/rules.mjs
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
+import { TABLES } from '../src/i18n.js';
 const rng = seed => () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const CLUBS = 0, DIAMONDS = 1, HEARTS = 2, SPADES = 3;
 const card = (r, s) => s * 10 + L.LABELS.indexOf(r);
@@ -188,6 +189,88 @@ test('settings from outside are cleaned', () => {
   assert.deepEqual(L.cleanCast([4, 4, 'x', 9]), [4, 0, 1]);
   assert.deepEqual([0, 1, 2].map(p => L.seatOrder(p)[1]), [0, 1, 2]);
   assert.deepEqual(L.seatOrder(7), [0, 1, 2]);
+});
+
+// ---------- what the regulars and the waiter never do ----------
+// Three cards each, everything else already played: seats 1, 2 and 3 play `plays` in turn, then the waiter advises seat 0.
+function lastToPlay(hands, plays, trump = SPADES) {
+  const s = table(hands, trump);
+  for (const h of hands) for (const c of h) s.seen[c] = 0;
+  for (let c = 0; c < 40; c++) if (!hands.flat().includes(c)) s.seen[c] = 1;
+  s.turn = 1;
+  plays.forEach((c, i) => assert.ok(s.play(i + 1, c), 'the set-up play is legal'));
+  return L.viewFor(s, 'p0').advice.card;
+}
+
+test('the waiter gives the partner\'s trick its points and never trumps it', () => {
+  // The partner's ace holds the trick; out of hearts, with a seven the ace of diamonds could still take.
+  const a = lastToPlay([[card('2', SPADES), card('7', DIAMONDS), card('4', CLUBS)], [card('2', HEARTS), card('A', DIAMONDS), card('5', CLUBS)], [card('A', HEARTS), card('2', CLUBS), card('3', CLUBS)], [card('3', HEARTS), card('6', CLUBS), card('3', DIAMONDS)]],
+    [card('2', HEARTS), card('A', HEARTS), card('3', HEARTS)]);
+  assert.equal(a, card('7', DIAMONDS));
+  // Following suit: the seven goes on the partner's ace, not the four.
+  const b = lastToPlay([[card('7', HEARTS), card('4', HEARTS), card('5', CLUBS)], [card('3', HEARTS), card('A', DIAMONDS), card('6', CLUBS)], [card('A', HEARTS), card('2', CLUBS), card('3', CLUBS)], [card('2', HEARTS), card('6', DIAMONDS), card('3', DIAMONDS)]],
+    [card('3', HEARTS), card('A', HEARTS), card('2', HEARTS)]);
+  assert.equal(b, card('7', HEARTS));
+});
+
+test('the waiter takes a rich trick when playing last, and keeps the ace of trumps while a small one does it', () => {
+  // Fourteen points lie there and the ace of hearts takes them.
+  const a = lastToPlay([[card('A', HEARTS), card('4', HEARTS), card('5', CLUBS)], [card('7', HEARTS), card('A', DIAMONDS), card('6', CLUBS)], [card('2', HEARTS), card('2', CLUBS), card('3', CLUBS)], [card('K', HEARTS), card('6', DIAMONDS), card('3', DIAMONDS)]],
+    [card('7', HEARTS), card('2', HEARTS), card('K', HEARTS)]);
+  assert.equal(a, card('A', HEARTS));
+  // Out of hearts with the ace and the three of trumps: the three cuts the ace of hearts, the ace stays.
+  const b = lastToPlay([[card('A', SPADES), card('3', SPADES), card('5', CLUBS)], [card('A', HEARTS), card('A', DIAMONDS), card('6', CLUBS)], [card('2', HEARTS), card('2', CLUBS), card('3', CLUBS)], [card('3', HEARTS), card('6', DIAMONDS), card('3', DIAMONDS)]],
+    [card('A', HEARTS), card('2', HEARTS), card('3', HEARTS)]);
+  assert.equal(b, card('3', SPADES));
+});
+
+test('the waiter does not lead a seven into an ace that is still out', () => {
+  const s = table([[card('7', HEARTS), card('2', CLUBS), card('3', DIAMONDS)], [card('A', HEARTS), card('4', CLUBS), card('5', DIAMONDS)], [card('2', HEARTS), card('5', CLUBS), card('6', DIAMONDS)], [card('3', HEARTS), card('6', CLUBS), card('2', DIAMONDS)]]);
+  for (let c = 0; c < 40; c++) s.seen[c] = s.seats.some(x => x.hand.includes(c)) ? 0 : 1;
+  assert.notEqual(L.viewFor(s, 'p0').advice.card, card('7', HEARTS));
+});
+
+test('at every level the regulars keep to the plain rules of the table', () => {
+  // Four computer seats; each play is checked against what that seat could see when it played.
+  const boss = (c, hand, seen) => { for (let x = c + 1; x <= L.suitOf(c) * 10 + 9; x++) if (!seen[x] && !hand.includes(x)) return false; return true; };
+  const faults = [];
+  let plays = 0;
+  for (const level of Object.keys(L.config.levels)) for (let seed = 1; seed <= 12; seed++) {
+    const ctx = { tick: 0, random: rng(seed * 13) }, s = L.setup(ctx, ['you'], { rules: { level } });
+    Object.assign(s.seats[0], { kind: 'bot', temper: 'reckless' });
+    for (let guard = 0; guard < 4000 && s.phase === 'playing'; guard++) {
+      ctx.tick = s.tick + 1;
+      const seat = s.turn, hand = seat >= 0 ? s.seats[seat].hand.slice() : [], trick = s.trick.map(p => ({ ...p })), seen = s.seen.slice(), trump = s.trump;
+      L.applyAction(s, null, { type: 'tick' }, ctx);
+      const c = seat >= 0 ? hand.find(x => !s.seats[seat].hand.includes(x)) : undefined;
+      if (c === undefined) continue;
+      plays++;
+      const legal = L.legalCards(hand, trick), pts = x => L.pointsOf(x), where = `${level}/${seed}: seat ${seat} played ${c} from ${hand} on ${trick.map(p => p.card)}`;
+      // The turned-up trump in the partner's hand covers a seven of trumps.
+      const mates = s.dealer === ((seat + 2) & 3) && !seen[s.trumpCard] ? hand.concat(s.trumpCard) : hand;
+      const bare = x => pts(x) >= 10 && !boss(x, mates, seen);
+      if (!trick.length) { if (bare(c) && legal.some(x => !bare(x))) faults.push('led a seven into the ace. ' + where); continue; }
+      if (trick.length < 3) continue;
+      const lead = L.suitOf(trick[0].card), w = L.winningPlay(trick, trump), top = trick[w].card, ours = L.teamOf(trick[w].seat) === L.teamOf(seat);
+      const follows = L.suitOf(legal[0]) === lead;
+      const winners = follows ? (L.suitOf(top) === lead || lead === trump ? legal.filter(x => L.beats(x, top, trump)) : []) : legal.filter(x => L.suitOf(x) === trump && lead !== trump && L.beats(x, top, trump));
+      const pot = trick.reduce((n, p) => n + pts(p.card), 0);
+      if (ours && !follows && L.suitOf(c) === trump && legal.some(x => L.suitOf(x) !== trump)) faults.push('trumped the partner\'s trick. ' + where);
+      if (ours && !follows && pts(c) < 10 && legal.some(x => L.suitOf(x) !== trump && bare(x))) faults.push('kept a seven the ace can take off the partner\'s trick. ' + where);
+      if (!ours && !winners.length && pts(c) >= 10 && legal.some(x => pts(x) < 10)) faults.push('gave ten points away. ' + where);
+      if (!ours && winners.length && !winners.includes(c) && pot >= 10) faults.push('let a rich trick go. ' + where);
+      if (!ours && winners.includes(c) && c === trump * 10 + 9 && winners.some(x => L.suitOf(x) === trump && x < c)) faults.push('spent the ace of trumps for nothing. ' + where);
+    }
+  }
+  assert.ok(plays > 1000, 'the tables were played');
+  assert.deepEqual(faults, []);
+});
+
+test('both languages have the same keys and the same blanks to fill', () => {
+  const keys = Object.keys(TABLES.pt).sort();
+  assert.deepEqual(Object.keys(TABLES.en).sort(), keys);
+  const blanks = x => (x.match(/\{\w+\}/g) || []).sort().join();
+  for (const k of keys) { assert.equal(blanks(TABLES.en[k]), blanks(TABLES.pt[k]), k); assert.ok(TABLES.pt[k].trim() && TABLES.en[k].trim(), k); }
 });
 
 console.log(`${passed} passed`);
