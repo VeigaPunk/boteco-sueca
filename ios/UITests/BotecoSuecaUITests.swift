@@ -290,13 +290,12 @@ final class BotecoSuecaUITests: XCTestCase {
             if b.exists && b.isHittable { b.tap(); break }
         }
         if poll(5, until: { !shareSheetUp(app) }) { return }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
-        if poll(5, until: { !shareSheetUp(app) }) { return }
-        app.swipeDown()
-        if poll(5, until: { !shareSheetUp(app) }) { return }
-        // On its side the phone shows the sheet in full height, with room beside it only.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)).tap()
-        _ = poll(5, until: { !shareSheetUp(app) })
+        // On its side the phone shows the sheet in full height, with room beside it only. No swipe from
+        // the top: that can pull down the lock screen.
+        for x in [0.03, 0.97, 0.06, 0.94] {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+            if poll(5, until: { !shareSheetUp(app) }) { return }
+        }
     }
 
     // MARK: - Waiting and screenshots
