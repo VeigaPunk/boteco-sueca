@@ -98,7 +98,13 @@ final class BotecoSuecaUITests: XCTestCase {
     func test3Lobby() throws {
         let e2e = Self.dir("BS_E2E_DIR")
         let app = launch(reset: true)
-        try waitForButton(app, "Host online table", timeout: 60).tap()
+        let host = try waitForButton(app, "Host online table", timeout: 60)
+        host.tap()
+        // The first tap after a launch can get lost while a slow simulator is still busy; a person would tap again.
+        if !poll(6, until: { !host.exists || !host.isHittable }) {
+            print("note: tapped Host online table twice")
+            host.tap()
+        }
         var code = ""
         try require("a six-character room code (the lobby reached the signalling server)", 90) {
             code = roomCode(app) ?? ""
