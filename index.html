@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Boteco Sueca</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./music.css">
+<!-- client.js's imports, named here so they load together. -->
+<link rel="modulepreload" href="./logic.js"><link rel="modulepreload" href="./src/render.js"><link rel="modulepreload" href="./src/layout.js">
+<link rel="modulepreload" href="./src/audio.js"><link rel="modulepreload" href="./src/ui.js"><link rel="modulepreload" href="./src/cards.js">
+<link rel="modulepreload" href="./src/music.js"><link rel="modulepreload" href="./src/tracks.js"><link rel="modulepreload" href="./src/room.js">
+<link rel="modulepreload" href="./src/net.js"><link rel="modulepreload" href="./src/i18n.js"><link rel="modulepreload" href="./src/table.js">
+</head>
+<body>
+<!-- Words come from src/i18n.js: data-t fills the text, data-h trusted markup, data-a the aria-label. -->
+<div id="frame">
+<canvas id="game" width="960" height="540" aria-hidden="true"></canvas>
+<p id="turn-hint"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="10" width="12" height="19" rx="2"/><path d="M8.5 26h3"/><path d="M19 5.5a10 10 0 0 1 9 9.5"/><path d="M25 13l3 2.2 2-3.2"/></svg><span data-t="turnHint"></span></p>
+<div id="stage" data-screen="title">
+
+  <div id="pile"></div>
+  <div id="seats"></div>
+  <!-- The slate where the bar keeps the score: one chalk stroke per game won. -->
+  <div id="hud">
+    <div class="hud-score"><span class="hud-side us"><b id="hud-us"></b><i id="hud-us-marks"></i></span><span class="hud-side them"><b id="hud-them"></b><i id="hud-them-marks"></i></span></div>
+    <div id="hud-round"></div>
+    <div id="hud-rules"></div>
+    <button id="btn-menu" data-a="aria.menu" aria-haspopup="dialog"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+  </div>
+  <div id="trump" hidden><span id="trump-card"></span><span class="tr-text"><b data-t="trump"></b><span id="trump-suit"></span><small id="trump-who"></small></span></div>
+  <div id="lasttrick" hidden><span class="lt-text"><b data-t="last.title"></b><small id="last-who"></small></span><span id="last-cards"></span></div>
+  <div id="callout" hidden aria-live="polite"></div>
+  <p id="sr" class="sr-only" aria-live="polite"></p>
+
+  <div id="bar" hidden>
+    <div id="hint" aria-live="polite"></div>
+    <div id="clock"><div id="clock-fill"></div></div>
+    <div id="acts">
+      <button id="btn-advice" class="ghost" data-t="btn.advice"></button>
+      <button id="btn-play" class="brass" data-t="btn.play"></button>
+    </div>
+  </div>
+  <div id="hand" role="group" data-a="aria.hand"></div>
+
+  <div id="standings" hidden role="dialog" aria-labelledby="st-title">
+    <h2 id="st-title"></h2>
+    <p id="st-who"></p>
+    <div id="st-bar"><b id="st-us"></b><span class="st-track"><i id="st-fill"></i><u></u></span><b id="st-them"></b></div>
+    <p id="st-how"></p>
+    <div id="st-match"><span class="us"><small data-t="us"></small><b id="st-gus"></b></span><span class="st-x">×</span><span class="them"><b id="st-gthem"></b><small data-t="them"></small></span></div>
+    <p id="st-note"></p>
+    <button id="btn-continue" class="brass"></button>
+  </div>
+  <button id="mute"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.500h3.500L11 3.500v13L6.5 12.500H3z"/><path class="on" d="M13.5 7q2 3 0 6M15.8 5q3.4 5 0 10"/><path class="no" d="M13.5 7.500l4.5 5M18 7.500l-4.5 5"/></svg></button>
+  <div id="music"></div>
+
+  <div id="intro" class="intro" hidden role="dialog" aria-labelledby="intro-title">
+    <h2 id="intro-title" data-t="intro.title"></h2>
+    <ol id="intro-rules"></ol>
+    <div class="intro-row"><span class="intro-k" data-t="level"></span><div class="stakes" data-choice="level"></div></div>
+    <p class="stakes-note" data-note="level"></p>
+    <button id="intro-go" class="brass" data-t="intro.go"></button>
+  </div>
+
+  <section id="title" class="screen">
+    <h1><span>Boteco</span> Sueca</h1>
+    <p class="tag" data-t="app.tag"></p>
+    <div class="menu">
+      <div class="menu-pair">
+        <button id="resume" class="brass big" hidden></button>
+        <button id="start" class="brass big" data-t="title.play"></button>
+      </div>
+      <div class="menu-pair" id="lobby-pair">
+        <button id="btn-lobby" class="ghost" data-t="title.lobby"></button>
+        <button id="btn-join" class="ghost" data-t="title.join"></button>
+      </div>
+      <div class="menu-pair">
+        <button id="btn-setup" class="ghost" data-t="title.setup"></button>
+        <button id="btn-how" class="ghost" data-t="title.how"></button>
+      </div>
+    </div>
+    <p id="title-record" class="record"></p>
+    <button id="btn-lang" class="ghost" data-t="title.lang"></button>
+    <a id="aff" target="_blank" rel="noopener sponsored" href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_043&amp;ref=88c238593f8e430784a0777a6ea27868"><span data-t="aff"></span> <small data-t="aff.note"></small></a>
+  </section>
+
+  <section id="setup" class="screen" hidden>
+    <h2 data-t="setup.title"></h2>
+    <p class="sub" data-t="setup.sub"></p>
+    <div id="setup-bots"></div>
+    <div class="stakes-row"><span class="intro-k" data-t="level"></span><div class="stakes" data-choice="level"></div><span class="intro-k" data-t="goal"></span><div class="stakes" data-choice="goal"></div></div>
+    <p class="stakes-note" data-note="level"></p>
+    <div class="toggles" id="setup-toggles"></div>
+    <div class="menu row">
+      <button id="setup-go" class="brass big"></button>
+      <button id="setup-back" class="ghost" data-t="back"></button>
+    </div>
+  </section>
+
+  <section id="tablemenu" class="screen" hidden role="dialog" aria-labelledby="tm-title">
+    <h2 id="tm-title"></h2>
+    <p id="tm-text" class="sub"></p>
+    <div class="menu">
+      <button id="tm-back" class="brass big" data-t="menu.back"></button>
+      <div class="menu-pair">
+        <button id="tm-how" class="ghost" data-t="title.how"></button>
+        <button id="tm-leave" class="ghost"></button>
+      </div>
+    </div>
+    <p id="tm-note" class="sub" aria-live="polite"></p>
+  </section>
+
+  <section id="howto" class="screen" hidden>
+    <h2 data-t="how.title"></h2>
+    <ol id="how-list"></ol>
+    <p class="sub" data-t="how.sub"></p>
+    <div class="menu"><button id="how-back" class="brass" data-t="how.ok"></button></div>
+  </section>
+
+  <section id="lobby" class="screen" hidden aria-labelledby="lobby-title">
+    <h2 id="lobby-title"></h2>
+    <p id="lobby-status" class="sub" role="status" aria-live="polite"></p>
+    <div class="lobby-grid">
+      <div class="lb-panel">
+        <div class="lb-head lb-room"><span data-t="lobby.code"></span> <b id="lobby-code" class="lb-code"></b></div>
+        <div class="lb-invite"><button id="invite-copy" class="brass"></button><button id="invite-share" class="brass" data-t="lobby.share"></button></div>
+        <label class="lb-head" for="lobby-name" data-t="lobby.name"></label>
+        <input id="lobby-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false">
+        <div id="lobby-settings">
+          <div class="stakes" data-choice="goal" data-room></div>
+          <div class="stakes" data-choice="level" data-room></div>
+          <div id="lobby-toggles"></div>
+        </div>
+      </div>
+      <div class="lb-panel">
+        <div class="lb-head"><span data-t="lobby.teams"></span> <span id="lobby-count" class="lb-dim"></span></div>
+        <div id="lobby-teams"><ul id="team-a"></ul><span class="lb-vs" data-t="lobby.vs"></span><ul id="team-b"></ul></div>
+        <button id="lobby-swap" class="ghost" data-t="lobby.swap"></button>
+        <p class="lb-note" data-t="lobby.note"></p>
+      </div>
+    </div>
+    <div class="menu row">
+      <button id="lobby-start" class="brass big" data-t="lobby.start"></button>
+      <button id="lobby-leave" class="ghost"></button>
+    </div>
+  </section>
+
+  <section id="join" class="screen" hidden aria-labelledby="join-title">
+    <h2 id="join-title" data-t="join.title"></h2>
+    <p class="sub" data-t="join.ask"></p>
+    <div class="lb-panel lb-join">
+      <label class="lb-head" for="join-input" data-t="join.codeL"></label>
+      <input id="join-input" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="K7MP2Q" aria-describedby="join-status">
+      <label class="lb-head" for="join-name" data-t="join.nameL"></label>
+      <input id="join-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" enterkeyhint="go">
+    </div>
+    <p id="join-status" class="sub" role="status" aria-live="polite"></p>
+    <div class="menu row">
+      <button id="join-go" class="brass big" data-t="join.go"></button>
+      <button id="join-back" class="ghost" data-t="back"></button>
+    </div>
+  </section>
+
+  <section id="notice" class="screen" hidden aria-labelledby="notice-title">
+    <h2 id="notice-title"></h2>
+    <p id="notice-text" class="sub" role="alert"></p>
+    <div class="menu row">
+      <button id="notice-retry" class="brass" hidden data-t="notice.retry"></button>
+      <button id="notice-ok" class="ghost" data-t="notice.ok"></button>
+    </div>
+  </section>
+
+  <section id="result" class="screen" hidden>
+    <h2 id="res-title"></h2>
+    <p id="res-rank" class="rank"></p>
+    <ol id="res-list"></ol>
+    <p id="res-detail" class="sub"></p>
+    <div class="menu row">
+      <button id="again" class="brass big" data-t="res.again"></button>
+      <button id="res-setup" class="ghost" data-t="res.change"></button>
+      <button id="res-lobby" class="ghost" data-t="res.lobby"></button>
+      <p id="res-wait" class="sub" data-t="res.wait"></p>
+      <button id="res-title-btn" class="ghost"></button>
+    </div>
+  </section>
+</div>
+</div>
+<script type="module" src="./client.js"></script>
+</body></html>
