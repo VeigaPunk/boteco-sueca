@@ -293,6 +293,9 @@ final class BotecoSuecaUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
         if poll(5, until: { !shareSheetUp(app) }) { return }
         app.swipeDown()
+        if poll(5, until: { !shareSheetUp(app) }) { return }
+        // On its side the phone shows the sheet in full height, with room beside it only.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)).tap()
         _ = poll(5, until: { !shareSheetUp(app) })
     }
 
