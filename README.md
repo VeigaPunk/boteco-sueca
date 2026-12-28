@@ -45,6 +45,6 @@ O APK leva só arquivos versionados no git. A chave de assinatura fica fora do r
 
 ## Apoie
 
-Feito com a ajuda do [Open Design](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_043&ref=88c238593f8e430784a0777a6ea27868) (link de afiliado: eu ganho uma comissão). Projeto independente, não é feito nem endossado pela equipe do Open Design.
+Conheça o [Open Design](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_043&ref=88c238593f8e430784a0777a6ea27868) (link de afiliado: eu ganho uma comissão). Projeto independente, não é feito nem endossado pela equipe do Open Design.
 
 As fontes são SIL OFL 1.1 (`assets-src/fonts/`) e o PeerJS é MIT (`vendor/peerjs/LICENSE`).
