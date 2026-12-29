@@ -125,7 +125,12 @@ final class BotecoSuecaUITests: XCTestCase {
         try require("ChromeGuest in the app's lobby", 120) { shows(app, "ChromeGuest") }
         settle(1)
         shot("10-lobby-guest")
-        try waitForButton(app, "Deal the cards", timeout: 10).tap()
+        let deal = try waitForButton(app, "Deal the cards", timeout: 10)
+        deal.tap()
+        if !poll(10, until: { !deal.exists }) {
+            print("note: tapped Deal the cards twice")
+            deal.tap()
+        }
         try require("the online table", 30) { shows(app, "Hand 1") }
         try require("the guest's word that it sits at the same table", 60) { Self.read(dir, "guest-dealt.txt") != nil }
         settle(1)
