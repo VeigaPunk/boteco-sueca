@@ -1,20 +1,23 @@
-## Boteco Sueca 1.0.0
+Instala por cima da versão anterior e mantém seus dados. Quem ficou na 1.0.0 continua jogando na mesma mesa.
 
-A sueca de dupla numa mesa de boteco, para Android 8 ou mais novo.
+*It installs over the version before and keeps your data. Friends still on 1.0.0 can play at the same table.*
 
-**[Baixar o APK](https://github.com/VeigaPunk/boteco-sueca/releases/latest/download/boteco-sueca.apk)**: toque no link no celular, abra o arquivo e permita instalar desta fonte.
+## Novidades / What is new
 
-- Sozinho com três fregueses da casa, em três níveis, ou online com até quatro pessoas por código de sala.
-- Regras como se joga no Brasil: 40 cartas, o 7 vale 10, trunfo virado, capote e bandeira, partida até 4 jogos.
-- O garçom sopra a jogada quando você travar.
-- Português e inglês. Sem anúncios, sem conta, sem coleta de dados.
+- Uma queda de conexão não esquece mais o seu lugar: **Tentar de novo** leva você de volta à cadeira. *A dropped connection no longer forgets your seat: Try again takes you back to it.*
+- Se o Android fechar a tela do jogo, a sala reabre sozinha. *If Android closes the game's screen, the room opens again by itself.*
+- Voltar durante uma conexão lenta libera os botões na hora. *Going back during a slow join gives the buttons back at once.*
+- Escrever o seu nome na sala não é mais interrompido quando o código fica pronto. *Typing your name in the room is no longer interrupted when the code is ready.*
+- As músicas da lista não disputam mais o toque. *Tracks in the music list no longer share touch areas.*
+- Avisos e janelas do celular saem no idioma escolhido no jogo. *Notifications and dialogs of the phone use the language you chose in the game.*
+- O leitor de tela diz o nome das cartas da mesa e as jogadas dos outros. *Screen readers name the cards on the table and read the others' plays.*
 
-*Sueca, the four-player partnership card game of every Brazilian bar. Solo against three regulars or online for up to four with a room code. Portuguese and English.*
+## iPhone
 
-| | |
-| --- | --- |
-| Arquivo | `boteco-sueca.apk` (2 073 382 bytes) |
-| SHA-256 | `ffba4671cd5b7ebae3dd645073c1a864f301f0bddcec1590f6a7c5627cac6a4e` |
-| Certificado (SHA-256) | `459fcb6099b0deb755a8f7d71d084edf688d0c90325a0153cda7dada5678fe09` |
+`boteco-sueca-1.0.1.ipa` é a versão para iPhone e iPad, a partir do iOS 16.0. Instale com SideStore, AltStore ou Sideloadly, que assinam o app com o seu próprio Apple ID; com um Apple ID gratuito, é preciso renovar a cada 7 dias. Foi testada no simulador de iPhone, ainda não em um iPhone de verdade.
 
-Conheça o [Open Design](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_043&ref=88c238593f8e430784a0777a6ea27868) (link de afiliado: eu ganho uma comissão). Projeto independente, não é feito nem endossado pela equipe do Open Design.
+*`boteco-sueca-1.0.1.ipa` is the iPhone and iPad version, for iOS 16.0 or later. Install it with SideStore, AltStore or Sideloadly, which sign it with your own Apple ID; with a free Apple ID it has to be refreshed every 7 days. It was tested on the iPhone simulator, not yet on a real iPhone.*
+
+SHA-256:
+- `boteco-sueca.apk`: `6a3ec428155dc7477b3968250dd16010feb1080cb4a61a53ca5b0a8b6262b1fe`
+- `boteco-sueca-1.0.1.ipa`: `daa2923bbc15e559d892b5df11957e04fc8da631153dc5446f5287f95edcd755`
