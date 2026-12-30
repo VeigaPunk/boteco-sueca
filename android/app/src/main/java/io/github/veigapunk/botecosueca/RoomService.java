@@ -21,7 +21,6 @@ import android.os.IBinder;
 public final class RoomService extends Service {
     private static final String EXTRA_KIND = "kind";
     private static final String EXTRA_CODE = "code";
-    private static final String CHANNEL = "room";
     private static final int NOTIFICATION_ID = 1;
 
     /**
@@ -54,11 +53,13 @@ public final class RoomService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        createNotificationChannel();
-        Notification notification = new Notification.Builder(this, CHANNEL)
+        String channelId = HostBridge.channelId(this);
+        Context local = HostBridge.localized(this);
+        createNotificationChannel(channelId, local);
+        Notification notification = new Notification.Builder(this, channelId)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle(getString("host".equals(kind) ? R.string.room_host : R.string.room_guest, code))
-                .setContentText(getString(R.string.room_text))
+                .setContentTitle(local.getString("host".equals(kind) ? R.string.room_host : R.string.room_guest, code))
+                .setContentText(local.getString(R.string.room_text))
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -74,10 +75,10 @@ public final class RoomService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void createNotificationChannel() {
+    private void createNotificationChannel(String id, Context local) {
         NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel channel = new NotificationChannel(CHANNEL, getString(R.string.room_channel),
+        if (manager.getNotificationChannel(id) != null) return;
+        NotificationChannel channel = new NotificationChannel(id, local.getString(R.string.room_channel),
                 NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         manager.createNotificationChannel(channel);

@@ -10,7 +10,7 @@ import { cardEl, suitSVG } from './src/cards.js';
 import { createMusicPlayer } from './src/music.js';
 import { createHost, createGuest, cleanName, cleanSettings, parseRoomCode, MAX_HUMANS } from './src/room.js';
 import { seatSpots } from './src/layout.js';
-import { lobbySupported, hostRoom, joinRoom, failureKey } from './src/net.js';
+import { lobbySupported, hostRoom, joinRoom, failureKey, inviteLink } from './src/net.js';
 import { t, lang, setLang } from './src/i18n.js';
 
 const KEY = k => `boteco-sueca.${k}`;
@@ -110,8 +110,9 @@ const syncMute = () => { const m = audio.isMuted(); $('mute').classList.toggle('
 syncMute();
 const ost = createMusicPlayer({ mount: $('music'), store });
 ost.setMuted(audio.isMuted());
-// The Android wrapper's bridge (share sheet, keep-alive for hosted rooms), absent in a browser.
+// The Android wrapper's bridge (share sheet, keep-alive for hosted rooms, native language), absent in a browser.
 const app = globalThis.BotecoHost;
+app?.setLanguage?.(lang);
 
 // ---------- game state ----------
 let state = null, view = null, lastEventId = 0, screen = 'title', lastClockSec = -1;
@@ -319,6 +320,8 @@ function onEvent(e) {
     case 'play':
       audio.sfx('play', panOf(e.seat));
       if (e.cut) { audio.sfx('cut', panOf(e.seat)); plates.say(e.seat, t('say.cut'), 'cut', 1300); }
+      // A completed trick and a turn of yours announce more than this card on their own; stay quiet then.
+      if (!me && view.trick.length < 4 && view.turn !== view.you) say(t('sr.play', { name: nameOf(e.seat), card: cardName(e.card) }));
       break;
     case 'trick':
       later(380, () => { if (!view) return; audio.sfx(sideOf(view, e.seat) === 'us' ? 'take' : 'lost', panOf(e.seat)); plates.say(e.seat, e.count ? t('say.take', { n: e.count }) : t('say.zero'), sideOf(view, e.seat), 1150); });
@@ -495,7 +498,7 @@ function paintCountdown(now, frac) {
   if (finalAt && now >= finalAt && view?.phase === 'over' && screen === 'table' && !overlay) { finalAt = 0; showResult(); }
 }
 // Screen readers hear what happens through #sr: what lies on the table and whose turn it is with the cards that may be
-// played, who takes each trick, and why a card was refused.
+// played, each card others play, who takes each trick, and why a card was refused.
 function say(text) { const el = $('sr'); el.textContent = ''; el.textContent = text; }
 function announceTurn() {
   const v = view, on = v.trick.map(p => t('sr.play', { name: nameOf(p.seat), card: cardName(p.card) })).join('; ');
@@ -622,6 +625,7 @@ function showRecord() {
 const roomParam = new URLSearchParams(location.search).get('room');
 let roomCode = null, roomNet = null, seenDeal = 0, clock = null, joinAttempt = 0, noticeRetry = null;
 const savedName = () => cleanName(store.get('name', ''), '');
+const setJoinBusy = b => { for (const id of ['join-go', 'join-name', 'join-input']) $(id).disabled = b; };
 
 // A worker timer keeps firing at 10 Hz in a background tab, where page timers are throttled; the host still derives
 // its ticks from elapsed time, so a late timer only means a catch-up.
@@ -651,7 +655,7 @@ function leaveRoom() {
   session = solo; state = null; view = null; roomCode = null; seenDeal = 0;
 }
 function toTitle() {
-  leaveRoom(); joinAttempt++; dropTimers();
+  leaveRoom(); joinAttempt++; dropTimers(); setJoinBusy(false);
   // Back at the title the invitation is spent: a reload should not rejoin.
   if (location.search) history.replaceState(null, '', location.pathname);
   ost.setScene('intro');
@@ -677,7 +681,7 @@ async function createLobby() {
     if (session.room !== room) { net.close(); return; }
     roomNet = net; roomCode = net.code;
     paintLobby();
-    $('invite-copy').focus();
+    if (document.activeElement === document.body || !document.activeElement?.closest('#lobby')) $('invite-copy').focus();
   } catch (e) {
     if (session.room !== room) return;
     leaveRoom();
@@ -701,8 +705,7 @@ async function joinLobby() {
   leaveRoom();
   const attempt = ++joinAttempt, saved = store.get('room', null);
   const resume = saved && saved.code === code && typeof saved.secret === 'string' ? saved.secret : undefined;
-  const busy = b => { for (const id of ['join-go', 'join-name', 'join-input']) $(id).disabled = b; };
-  busy(true); $('join-status').textContent = t('join.going');
+  setJoinBusy(true); $('join-status').textContent = t('join.going');
   let room = null;
   try {
     const ch = await joinRoom({ code, onText: x => room?.receive(x), onClose: () => room?.dropped() });
@@ -714,7 +717,7 @@ async function joinLobby() {
     room.start();
   } catch (e) {
     if (attempt === joinAttempt) showNotice(t('notice.noJoin'), t(failureKey(e, 'guest')), () => { showJoin(code); joinLobby(); });
-  } finally { busy(false); }
+  } finally { if (attempt === joinAttempt) setJoinBusy(false); }
 }
 
 // Host and guest rooms call this whenever something changed.
@@ -735,13 +738,14 @@ function onRoom() {
   else paintLobby();
 }
 function roomEnded(r) {
-  // A guest whose own network dropped sees the same close as a host leaving; its seat stays saved so the code rejoins.
-  const reason = r.reason, offline = navigator.onLine === false;
-  if ((reason === 'host-left' || reason === 'closed') && !offline) store.set('room', null);
+  // Only an explicit close ends the table: a dropped link keeps the seat's secret so Retry can take the seat back.
+  const reason = r.reason, code = roomCode, offline = navigator.onLine === false;
+  if (reason === 'host-closed') store.set('room', null);
   leaveRoom();
-  const known = { full: ['notice.full', 'notice.full.d'], replaced: ['notice.replaced', 'notice.replaced.d'], version: ['notice.version', 'notice.version.d'], lost: ['notice.noJoin', 'notice.lost.d'] };
+  const known = { full: ['notice.full', 'notice.full.d'], replaced: ['notice.replaced', 'notice.replaced.d'], version: ['notice.version', 'notice.version.d'], lost: ['notice.noJoin', 'notice.lost.d'], 'host-closed': ['notice.left', 'notice.left.d'], 'host-left': ['notice.offline', 'notice.offline.d'] };
   const [a, b] = known[reason] || (offline ? ['notice.offline', 'notice.offline.d'] : ['notice.left', 'notice.left.d']);
-  showNotice(t(a), t(b));
+  const retry = code && reason !== 'host-closed' && (reason === 'host-left' || reason === 'lost' || offline) ? () => { showJoin(code); joinLobby(); } : null;
+  showNotice(t(a), t(b), retry);
 }
 
 function showLobby() {
@@ -797,7 +801,7 @@ function commitName() {
   if (!name || name === savedName()) return;
   store.set('name', name); session.room?.setName(name);
 }
-const invitation = () => t('invite', { code: roomCode });
+const invitation = () => t('invite', { code: roomCode }) + ' ' + inviteLink(roomCode);
 async function copyInvite() {
   if (!roomCode) return;
   let ok = false;
@@ -818,10 +822,12 @@ async function shareInvite() {
   try { await navigator.share({ title: 'Boteco Sueca', text: invitation() }); } catch { /* dismissed: Copy still works */ }
 }
 function showJoin(code = '') {
+  setJoinBusy(false);
   $('join-input').value = code; $('join-name').value = savedName(); $('join-status').textContent = '';
   $('join-input').removeAttribute('aria-invalid');
   setScreen('join');
   (code && !savedName() ? $('join-name') : $('join-input')).focus();
+  if (code && savedName()) $('join-input').select(); // typing another code replaces it
 }
 
 // ---------- buttons ----------
@@ -836,7 +842,7 @@ on('start', startTable); on('resume', resumeTable); on('btn-lobby', createLobby)
 on('btn-setup', () => { showSetup(); $('setup-go').focus({ preventScroll: true }); }); on('setup-go', startTable); on('setup-back', () => { setScreen('title'); focusTitle(); });
 on('btn-how', () => { setScreen('howto'); $('how-back').focus({ preventScroll: true }); });
 on('how-back', () => { if (overlay) setOverlay('menu'); else { setScreen('title'); focusTitle(); } });
-on('btn-lang', () => { store.set('lang', lang === 'pt' ? 'en' : 'pt'); location.reload(); });
+on('btn-lang', () => { const next = lang === 'pt' ? 'en' : 'pt'; store.set('lang', next); app?.setLanguage?.(next); location.reload(); });
 on('again', () => { if (session.kind === 'host') session.room.deal(); else startTable(); });
 on('res-setup', showSetup); on('res-title-btn', toTitle); on('res-lobby', () => { if (session.kind === 'host') session.room.toLobby(); });
 on('lobby-swap', swapPairs);
@@ -858,7 +864,7 @@ addEventListener('keydown', e => {
   if (typingField()) {
     if (k !== 'Enter') return;
     e.preventDefault();
-    if (e.target.id === 'lobby-name') commitName();
+    if (e.target.id === 'lobby-name') { commitName(); e.target.blur(); }
     else if (e.target.id === 'join-input' && !$('join-name').value.trim()) $('join-name').focus();
     else $('join-go').click();
     return;

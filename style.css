@@ -220,8 +220,8 @@ button.stake.on { background: linear-gradient(#ecc576, #c6923e 55%, #b07f32); bo
 }
 
 /* ---------- touch screens ----------
-   A phone shows the 960x540 stage at about 0.72-0.76. Controls grow a little and every one gets a hit area of at least
-   56 stage px (40 CSS px at that scale), through an invisible ::after where the drawn control stays smaller. */
+   In landscape a phone shows the 960x540 stage at about 0.66-0.75. Controls grow a little; stakes, lobby rule rows, mute
+   and the music dock reach 68-70 stage px (about 45-48 CSS px there) through an invisible ::after, drawn boxes unchanged. */
 @media (hover: none) and (pointer: coarse) { .keys { display: none; } }
 @media (pointer: coarse) {
   button { position: relative; }
@@ -234,10 +234,10 @@ button.stake.on { background: linear-gradient(#ecc576, #c6923e 55%, #b07f32); bo
   #btn-continue { min-height: 48px; }
   #btn-continue::after { inset: -11px; }
   #mute { right: 6px; width: 44px; }
-  #mute::after { inset: -11px -9px -17px -11px; }
+  #mute::after { inset: -11px -9px -29px -11px; }
 
   button.stake { min-height: 44px; padding: 5px 14px; }
-  button.stake::after { inset: -6px -3px; }
+  button.stake::after { inset: -11px -3px -21px -3px; }
   #intro-go { min-height: 48px; }
   #intro-go::after { inset: -9px -10px; }
 
@@ -247,8 +247,8 @@ button.stake.on { background: linear-gradient(#ecc576, #c6923e 55%, #b07f32); bo
   .lb-invite { gap: 10px; }
   #invite-copy, #invite-share { min-height: 44px; }
   #invite-copy::after, #invite-share::after { inset: -9px -8px; }
-  .lb-check { display: inline-flex; position: relative; min-height: 44px; margin: 12px 14px 0 0; padding: 0 6px 0 2px; }
-  .lb-check::after { content: ''; position: absolute; inset: -6px -7px; }
+  .lb-check { display: inline-flex; position: relative; min-height: 50px; margin: 12px 14px 0 0; padding: 0 6px 0 2px; }
+  .lb-check::after { content: ''; position: absolute; inset: -3px -7px -17px -7px; }
   .lb-check input { width: 22px; height: 22px; }
   .toggle input { width: 22px; height: 22px; }
 }
@@ -401,7 +401,21 @@ button.card.no svg { animation: no .28s; } @keyframes no { 25% { transform: tran
 #lobby-toggles { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 2px; } .lb-check { font-size: 15px; } .readonly { pointer-events: none; } .readonly .stake:not(.on) { opacity: .4; }
 #join-input { letter-spacing: 3px; text-transform: uppercase; } #join-input::placeholder { letter-spacing: 3px; } .screen .sub { font-size: 16px; }
 #res-detail { margin: 6px 0 0; }
-@media (pointer: coarse) { #lobby-toggles .lb-check { margin: 4px 12px 0 0; min-height: 40px; } #acts button::after { inset: -10px -7px; } .toggle small { font-size: 13px; } #btn-continue { min-height: 50px; } #lobby-swap { min-height: 44px; } }
+@media (pointer: coarse) {
+  /* Taller hit areas for the stakes and rule rows need room between rows; header margins give it back so the panel and
+     Deal/Close row keep their place inside the fixed 540 px stage. Drawn controls and panels do not shrink. */
+  #lobby { padding-top: 24px; }
+  #lobby > .sub { margin-bottom: 2px; }
+  #lobby .lb-panel { padding-top: 6px; }
+  #lobby .lb-room { margin-bottom: 2px; }
+  #lobby label.lb-head { margin-top: 6px; padding-bottom: 4px; }
+  #lobby-settings { gap: 0; }
+  #lobby-settings > .stakes + .stakes { margin-top: 28px; }
+  #lobby-toggles { margin-top: 23px; }
+  #lobby-toggles .lb-check { margin: 0; min-height: 50px; }
+  #lobby .menu { margin-top: 10px; }
+  #acts button::after { inset: -10px -7px; } .toggle small { font-size: 13px; } #btn-continue { min-height: 50px; } #lobby-swap { min-height: 44px; }
+}
 
 /* ---------- behind every menu ----------
    One steady shade over the bar while no cards are on the table, so changing screens never flashes the bright room;

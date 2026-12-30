@@ -1,7 +1,7 @@
 // The lobby protocol: a host and guests over in-memory channels, with a clock the test turns. Run: node tests/room.mjs
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
-import { createHost, createGuest, channelPair, parseRoomCode, cleanAction, cleanSettings, sanitizeView, tablePlan, MAX_HUMANS } from '../src/room.js';
+import { createHost, createGuest, channelPair, parseRoomCode, cleanAction, cleanSettings, sanitizeView, tablePlan, MAX_HUMANS, LIMITS } from '../src/room.js';
 const rng = seed => () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 let t = 0, n = 0; const now = () => t;
@@ -51,4 +51,54 @@ ok('codes are read from a bare code, a link and a pasted invitation', ['k7mp-2q'
 ok('four chairs, never more: the fifth person waits', MAX_HUMANS === 4 && tablePlan([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }, { name: 'E' }], cleanSettings({})).map(x => x.name).join() === 'A,B,C,D');
 ok('swapping pairs changes who sits across from the host', [0, 1, 2].map(p => tablePlan([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }], cleanSettings({ partner: p }))[2].name).join() === 'B,C,D');
 ok('table settings from outside are cleaned', (() => { const s = cleanSettings({ partner: 9, goal: 3, cast: 'x', level: 7 }); return s.partner === 1 && s.goal === 4 && s.cast.length === 3 && s.level === 'boteco'; })());
+
+// Close reasons: only an explicit host close is 'host-closed'; drops and silence are 'host-left'.
+function guestOn(h, clock, name, resume) {
+  const [a, b] = channelPair();
+  const port = h.attach(a); a.onText = port.receive; a.onClose = port.drop;
+  const g = createGuest({ channel: b, name, resume, now: clock }); b.onText = x => g.receive(x); b.onClose = () => g.dropped();
+  g.start(); return { g, wire: b };
+}
+{
+  let clockMs = 0; const clock = () => clockMs;
+  const h1 = createHost({ L, hostName: 'Ana', settings: {}, now: clock, random: rng(31) });
+  const dropped = guestOn(h1, clock, 'Bia'), silent = guestOn(h1, clock, 'Caio'); await flush();
+  dropped.g.dropped(); await flush();
+  clockMs += LIMITS.silenceMs + 1; silent.g.pulse(); await flush();
+  ok('a dropped link and silence are both host-left, not an explicit close', dropped.g.reason === 'host-left' && silent.g.reason === 'host-left' && dropped.g.status === 'closed' && silent.g.status === 'closed');
+  const joining = createGuest({ channel: { send() {}, close() {} }, name: 'Davi', now: clock });
+  joining.dropped();
+  ok('a drop before sitting is lost', joining.reason === 'lost');
+
+  const h2 = createHost({ L, hostName: 'Ana', settings: {}, now: clock, random: rng(32) });
+  const closed = guestOn(h2, clock, 'Bia'); await flush();
+  h2.close(); await flush();
+  ok('an explicit host close is host-closed', closed.g.status === 'closed' && closed.g.reason === 'host-closed');
+}
+{
+  let clockMs = 0; const clock = () => clockMs;
+  const h = createHost({ L, hostName: 'Ana', settings: {}, now: clock, random: rng(33) });
+  const gs = ['Bia', 'Caio', 'Davi'].map(name => guestOn(h, clock, name)); await flush();
+  h.deal(); await flush();
+  const seat = gs[2].g.view.you, secret = gs[2].g.secret;
+  gs[2].wire.close(); gs[2].g.dropped(); await flush();
+  ok('a full four-person table keeps a dropped player’s seat for the house', gs[2].g.reason === 'host-left' && h.lobby().players.length === MAX_HUMANS && !h.state.seats.some(s => s.kind === 'human' && s.id === gs[2].g.id && s.connected));
+  const again = guestOn(h, clock, 'Davi', secret); await flush();
+  ok('rejoining a full table with the resume secret takes the same seat', again.g.status === 'table' && again.g.view.you === seat && again.g.secret === secret);
+}
+{
+  let clockMs = 0; const clock = () => clockMs;
+  const h = createHost({ L, hostName: 'Ana', settings: {}, now: clock, random: rng(34) });
+  let closed = false;
+  const raw = h.attach({ send() {}, close() { closed = true; } });
+  const ping = JSON.stringify({ v: 1, t: 'ping' });
+  const normal = guestOn(h, clock, 'Bia'); await flush();
+  for (let i = 0; i < 5; i++) {
+    clockMs += 8000;
+    raw.receive(ping); h.pump(); normal.g.pulse(); await flush();
+    if (i === 0) ok('an unauthenticated port is still inside its grace period at 8 s', !closed);
+  }
+  ok('an unauthenticated port that keeps sending non-hello messages is dropped after silenceMs', closed);
+  ok('a normal guest that said hello is never dropped by the unauthenticated timeout', normal.g.status === 'lobby' && normal.g.reason !== 'host-left');
+}
 console.log(`${n} passed`);
