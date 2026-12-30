@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.net.Uri;
@@ -186,13 +187,31 @@ public final class MainActivity extends Activity {
 
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            // The renderer died (crash or memory pressure): start over with a fresh WebView.
-            if (view == webView) {
-                webView = null;
-                if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+            // The renderer died (crash or memory pressure): replace only the WebView, keeping the activity (and so
+            // its Back callback and launch intent) and reloading the room code from the dying page's URL.
+            String rawUrl = view.getUrl();
+            Uri url = rawUrl != null ? Uri.parse(rawUrl) : null;
+            if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+            if (view != webView) {
                 view.destroy();
-                recreate();
+                return true;
             }
+            webView = null;
+            view.destroy();
+            if (isFinishing() || isDestroyed()) return true;
+            String roomCode = url != null && isAppAsset(url) && url.getPath() != null && url.getPath().endsWith("/index.html")
+                    ? Invite.normalizeCode(url.getQueryParameter("room")) : null;
+            webView = createWebView();
+            setContentView(createRoot(webView));
+            hideSystemBars();
+            // The old page's room died with its renderer: drop its keep-alive until the new page reports a room.
+            room = "";
+            pageInRoom = false;
+            RoomService.stop(MainActivity.this);
+            if (hiddenSince != 0) hiddenSince = SystemClock.uptimeMillis();
+            webView.loadUrl(pageUrl(roomCode));
+            handler.removeCallbacks(watchRoom);
+            handler.post(watchRoom);
             return true;
         }
     }
@@ -207,7 +226,7 @@ public final class MainActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, R.string.no_app, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, HostBridge.localized(this).getString(R.string.no_app), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -216,7 +235,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refuseInvite() {
-        Toast.makeText(this, R.string.bad_invite, Toast.LENGTH_LONG).show();
+        Toast.makeText(this, HostBridge.localized(this).getString(R.string.bad_invite), Toast.LENGTH_LONG).show();
     }
 
     @Override
@@ -240,11 +259,12 @@ public final class MainActivity extends Activity {
                 webView.loadUrl(pageUrl(room));
                 return;
             }
+            Context local = HostBridge.localized(this);
             new AlertDialog.Builder(this)
-                    .setTitle(getString(R.string.switch_title, room))
-                    .setMessage(R.string.switch_text)
-                    .setPositiveButton(R.string.switch_join, (d, w) -> { if (webView != null) webView.loadUrl(pageUrl(room)); })
-                    .setNegativeButton(R.string.switch_stay, null)
+                    .setTitle(local.getString(R.string.switch_title, room))
+                    .setMessage(local.getString(R.string.switch_text))
+                    .setPositiveButton(local.getString(R.string.switch_join), (d, w) -> { if (webView != null) webView.loadUrl(pageUrl(room)); })
+                    .setNegativeButton(local.getString(R.string.switch_stay), null)
                     .show();
         });
     }

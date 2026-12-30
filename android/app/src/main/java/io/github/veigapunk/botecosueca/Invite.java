@@ -22,9 +22,14 @@ final class Invite {
         Uri uri = intent.getData();
         if (uri == null) return null;
         if (!uri.isHierarchical() || !"botecosueca".equals(uri.getScheme()) || !"join".equals(uri.getHost())) return MALFORMED;
-        String room = uri.getQueryParameter("room");
-        if (room == null) return MALFORMED;
+        String code = normalizeCode(uri.getQueryParameter("room"));
+        return code == null ? MALFORMED : code;
+    }
+
+    /** A room code in uppercase when valid, or null when it is missing or malformed. */
+    static String normalizeCode(String room) {
+        if (room == null) return null;
         String code = room.trim().toUpperCase(Locale.ROOT);
-        return CODE.matcher(code).matches() ? code : MALFORMED;
+        return CODE.matcher(code).matches() ? code : null;
     }
 }

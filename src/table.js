@@ -75,6 +75,7 @@ export class Trick {
       const k = p.seat + ':' + p.card;
       if (this.els.has(k)) return;
       const s = spots[p.seat], el = cardEl(p.card);
+      el.setAttribute('role', 'img'); el.setAttribute('aria-label', cardName(p.card));
       const to = `translate(${s.tx - 37}px, ${s.ty - 53}px) rotate(${s.ta}deg) scale(${SCALE})`;
       el.style.transform = to; el.style.zIndex = i + 1;
       this.root.append(el); this.els.set(k, el);

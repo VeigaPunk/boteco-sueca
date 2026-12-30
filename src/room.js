@@ -231,7 +231,8 @@ export function createHost({ L, hostName, settings, now, random, token = default
     if (closed) return;
     const t = now();
     for (const port of [...ports]) {
-      if (t - port.lastHeard > LIMITS.silenceMs) drop(port);
+      // A connection that never said hello is dropped after silenceMs from attach, even if it keeps talking.
+      if (t - port.lastHeard > LIMITS.silenceMs || (!port.member && t - port.createdAt > LIMITS.silenceMs)) drop(port);
       else if (t - port.lastSent > LIMITS.pingMs) sendTo(port, msg('ping', {}));
     }
     let n = 0;
@@ -257,7 +258,7 @@ export function createHost({ L, hostName, settings, now, random, token = default
     get closed() { return closed; },
     attach(channel) {
       const t = now();
-      const port = { channel, member: null, dead: closed, tokens: LIMITS.burst, refillAt: t, strikes: 0, lastHeard: t, lastSent: t, lastLobby: '', lastView: '', lastViewAt: 0 };
+      const port = { channel, member: null, dead: closed, tokens: LIMITS.burst, refillAt: t, strikes: 0, createdAt: t, lastHeard: t, lastSent: t, lastLobby: '', lastView: '', lastViewAt: 0 };
       if (closed) { try { channel.send(msg('refuse', { reason: 'closed' })); channel.close(); } catch { /* ignore */ } }
       else ports.add(port);
       return { receive: text => receive(port, text), drop: () => drop(port) };
@@ -387,7 +388,7 @@ export function createGuest({ channel, name, resume, now }) {
   const guest = {
     onChange: null,
     status: 'joining',      // joining | lobby | table | refused | closed
-    reason: null,           // refuse reason, or 'host-left' / 'lost' once closed
+    reason: null,           // refuse reason, or 'host-closed' / 'host-left' / 'lost' once closed
     id: null, secret: null, lobby: null, view: null, deal: 0, viewAt: 0, nack: null,
   };
   let lastHeard = now(), lastSent = now();
@@ -428,7 +429,7 @@ export function createGuest({ channel, name, resume, now }) {
         }
         case 'nack': guest.nack = str(m.reason, 40); break;
         case 'refuse': end('refused', REFUSALS.has(m.reason) ? m.reason : 'closed'); return;
-        case 'closed': end('closed', 'host-left'); return;
+        case 'closed': end('closed', 'host-closed'); return;
         case 'ping': return;
       }
       changed();
